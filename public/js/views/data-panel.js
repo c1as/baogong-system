@@ -166,13 +166,17 @@ async function mergeOrder(id) {
       'GET',
       'api.php?action=orders.search&limit=100&partId=' + encodeURIComponent(source.partId)
     );
-    list = (data.items || []).filter((x) => x.id !== id);
+    list = (data.items || []).filter(
+      (x) =>
+        x.id !== id &&
+        String(x.process || '').trim() === String(source.process || '').trim()
+    );
   } catch (err) {
     if (err.status !== 401) toast(err.message, 'err');
     return;
   }
   if (!list.length) {
-    toast('没有同零件的其他订单可合并', 'err');
+    toast('没有同零件同工序的其他订单可合并', 'err');
     return;
   }
   const rows = list
@@ -189,7 +193,7 @@ async function mergeOrder(id) {
     .join('');
   const { root, close } = openModal(
     `<h3>合并订单</h3>
-     <p>把「${esc(source.no)}」的报工记录并入目标订单，数量取两者最大值，源订单会被删除。</p>
+     <p>把「${esc(source.no)}」的报工记录并入目标订单，仅限同零件同工序；数量取两者最大值，源订单会被删除。</p>
      <div class="merge-list">${rows}</div>
      <div class="modal-actions">
        <button class="btn btn-ghost" data-cancel>取消</button>

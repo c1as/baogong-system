@@ -459,6 +459,9 @@ function bg_order_merge_into($pdo, $sourceId, $targetId)
     if ((string)$source['partId'] !== (string)$target['partId']) {
         throw new RuntimeException('只能合并同一零件的订单');
     }
+    if (trim((string)$source['process']) !== trim((string)$target['process'])) {
+        throw new RuntimeException('只能合并同一工序的订单');
+    }
     $updItem = $pdo->prepare('UPDATE report_items SET order_id = ?, order_no = ? WHERE order_id = ?');
     $updItem->execute(array($target['id'], $target['no'], $source['id']));
     $moved = $updItem->rowCount();
