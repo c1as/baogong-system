@@ -131,6 +131,13 @@ function act_report_create()
         $report = bg_normalize_report($in, null, $db);
         foreach ($report['items'] as $ii => $item) {
             if ($item['orderId'] === '') {
+                /* 同零件 + 同工序已有未报满的订单时直接并入，避免重复建单 */
+                $reuse = bg_order_find_reusable($pdo, $item['partId'], $item['process']);
+                if ($reuse) {
+                    $report['items'][$ii]['orderId'] = $reuse['id'];
+                    $report['items'][$ii]['orderNo'] = $reuse['no'];
+                    continue;
+                }
                 $no = bg_seq_next_no($pdo, 'orders', 'PO' . str_replace('-', '', $report['date']) . '-');
                 $order = bg_auto_order_for_item($report, $item, array(), $no);
                 bg_order_insert($pdo, $order);
@@ -199,9 +206,21 @@ function act_report_update()
             'orders' => $orders,
             'reports' => $conflict ? array($conflict) : array(),
         );
+        $oldOrderIds = array();
+        foreach (isset($existing['items']) ? $existing['items'] : array() as $it) {
+            if (isset($it['orderId']) && is_string($it['orderId']) && $it['orderId'] !== '') {
+                $oldOrderIds[] = $it['orderId'];
+            }
+        }
         $report = bg_normalize_report($in, $existing, $db);
         foreach ($report['items'] as $ii => $item) {
             if ($item['orderId'] === '') {
+                $reuse = bg_order_find_reusable($pdo, $item['partId'], $item['process']);
+                if ($reuse) {
+                    $report['items'][$ii]['orderId'] = $reuse['id'];
+                    $report['items'][$ii]['orderNo'] = $reuse['no'];
+                    continue;
+                }
                 $no = bg_seq_next_no($pdo, 'orders', 'PO' . str_replace('-', '', $report['date']) . '-');
                 $order = bg_auto_order_for_item($report, $item, array(), $no);
                 bg_order_insert($pdo, $order);
@@ -242,6 +261,8 @@ function act_report_update()
             }
             bg_fail(409, '该报工单已被他人修改，请刷新后重试');
         }
+        /* 补选订单后，旧明细里已无引用的自动订单一并清掉 */
+        bg_order_cleanup_auto($pdo, $oldOrderIds);
         foreach ($toRemove as $f) {
             bg_image_remove($f);
         }
@@ -267,11 +288,28 @@ function act_report_delete()
     if (!$existing) {
         bg_fail(404, '报工单不存在');
     }
+    $oldOrderIds = array();
+    foreach (isset($existing['items']) ? $existing['items'] : array() as $it) {
+        if (isset($it['orderId']) && is_string($it['orderId']) && $it['orderId'] !== '') {
+            $oldOrderIds[] = $it['orderId'];
+        }
+    }
     $imgs = isset($existing['images']) && is_array($existing['images']) ? $existing['images'] : array();
     foreach ($imgs as $f) {
         bg_image_remove($f);
     }
-    bg_report_delete($pdo, $id);
+    $pdo->beginTransaction();
+    try {
+        bg_report_delete($pdo, $id);
+        /* 报工单删除后，只被本单引用的自动订单一起清理 */
+        bg_order_cleanup_auto($pdo, $oldOrderIds);
+        $pdo->commit();
+    } catch (Throwable $e) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        throw $e;
+    }
     bg_json(200, array('ok' => true));
     return;
 }

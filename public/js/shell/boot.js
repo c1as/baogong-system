@@ -47,6 +47,13 @@ async function boot() {
 /* -------------------------------------------------------------------- 全局事件 */
 
 document.addEventListener('click', async (e) => {
+  /* 整张卡片可点：订单卡片打开报工轨迹；按钮/链接保持原行为 */
+  const hitEl = e.target.closest('[data-href]');
+  if (hitEl && !e.target.closest('a,button,input,select,textarea')) {
+    location.hash = hitEl.dataset.href;
+    return;
+  }
+
   const actionEl = e.target.closest('[data-action]');
   if (actionEl) {
     const action = actionEl.dataset.action;
@@ -90,6 +97,7 @@ document.addEventListener('click', async (e) => {
     else if (act === 'part-drawings') openPartDrawings(id);
     else if (act === 'part-del') deletePart(id);
     else if (act === 'order-edit') location.hash = `#/orders/${id}/edit`;
+    else if (act === 'order-merge') mergeOrder(id);
     else if (act === 'order-del') deleteOrder(id);
     else if (act === 'rep-edit') location.hash = `#/reports/${id}/edit`;
     else if (act === 'rep-del') deleteReport(id);
@@ -102,6 +110,14 @@ document.addEventListener('click', async (e) => {
     const menu = document.getElementById('settingsMenu');
     if (menu) menu.hidden = true;
   }
+});
+
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Enter' && e.key !== ' ') return;
+  const hit = e.target.closest('[data-href]');
+  if (!hit || e.target.closest('a,button,input,select,textarea')) return;
+  e.preventDefault();
+  location.hash = hit.dataset.href;
 });
 
 document.addEventListener('pointerdown', (e) => {

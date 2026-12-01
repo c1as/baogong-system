@@ -412,6 +412,102 @@ function bg_order_delete($pdo, $id)
     return $stmt->rowCount();
 }
 
+/* 找可复用订单：同零件 + 同工序，且订单数量尚未报满；同条件取最近一张。
+   报工未选订单时优先并入已有订单，避免每次报工都新建一张。 */
+function bg_order_find_reusable($pdo, $partId, $process)
+{
+    $partId = (string)$partId;
+    if ($partId === '') {
+        return null;
+    }
+    $stmt = $pdo->prepare(
+        'SELECT o.* FROM orders o
+         WHERE o.part_id = ? AND COALESCE(o.process, \'\') = ?
+         ORDER BY COALESCE(o.date, \'\') DESC, COALESCE(o.created_at, \'\') DESC, o.id DESC'
+    );
+    $stmt->execute(array($partId, (string)$process));
+    $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+    if (!count($rows)) {
+        return null;
+    }
+    $ids = array();
+    foreach ($rows as $r) {
+        $ids[] = $r['id'];
+    }
+    $used = bg_orders_usage($pdo, $ids);
+    foreach ($rows as $r) {
+        $reported = isset($used[$r['id']]) ? (float)$used[$r['id']]['qty'] : 0;
+        if ((float)$r['qty'] > $reported) {
+            return bg_order_row($r);
+        }
+    }
+    return null;
+}
+
+/* 把源订单并入目标订单：报工明细与报工单表头改挂目标，数量取两者最大值，源订单删除。
+   调用前必须已 beginTransaction()。 */
+function bg_order_merge_into($pdo, $sourceId, $targetId)
+{
+    $source = bg_order_by_id($pdo, $sourceId);
+    $target = bg_order_by_id($pdo, $targetId);
+    if (!$source || !$target) {
+        throw new RuntimeException('订单不存在');
+    }
+    if ($source['id'] === $target['id']) {
+        throw new RuntimeException('不能把订单合并到自身');
+    }
+    if ((string)$source['partId'] !== (string)$target['partId']) {
+        throw new RuntimeException('只能合并同一零件的订单');
+    }
+    $updItem = $pdo->prepare('UPDATE report_items SET order_id = ?, order_no = ? WHERE order_id = ?');
+    $updItem->execute(array($target['id'], $target['no'], $source['id']));
+    $moved = $updItem->rowCount();
+    $updHead = $pdo->prepare('UPDATE reports SET order_id = ?, order_no = ? WHERE order_id = ?');
+    $updHead->execute(array($target['id'], $target['no'], $source['id']));
+    $target['qty'] = max((float)$source['qty'], (float)$target['qty']);
+    $target['updatedAt'] = gmdate('Y-m-d\TH:i:s\Z');
+    bg_order_update($pdo, $target);
+    bg_order_delete($pdo, $source['id']);
+    return array('order' => $target, 'moved' => $moved);
+}
+
+/* 清理孤儿自动订单：已无报工引用、且备注为「报工自动创建」的订单。
+   调用前必须已 beginTransaction()，并在报工明细写库之后执行。 */
+function bg_order_cleanup_auto($pdo, $orderIds)
+{
+    $ids = array();
+    foreach ($orderIds as $id) {
+        if (is_string($id) && $id !== '') {
+            $ids[$id] = true;
+        }
+    }
+    if (!count($ids)) {
+        return 0;
+    }
+    $byItem = $pdo->prepare('SELECT COUNT(*) FROM report_items WHERE order_id = ?');
+    $byHead = $pdo->prepare('SELECT COUNT(*) FROM reports WHERE order_id = ?');
+    $find = $pdo->prepare('SELECT id, note FROM orders WHERE id = ?');
+    $deleted = 0;
+    foreach (array_keys($ids) as $id) {
+        $byItem->execute(array($id));
+        if ((int)$byItem->fetchColumn() > 0) {
+            continue;
+        }
+        $byHead->execute(array($id));
+        if ((int)$byHead->fetchColumn() > 0) {
+            continue;
+        }
+        $find->execute(array($id));
+        $row = $find->fetch(PDO::FETCH_ASSOC);
+        if (!$row || strpos((string)$row['note'], '报工自动创建') !== 0) {
+            continue;
+        }
+        bg_order_delete($pdo, $id);
+        $deleted++;
+    }
+    return $deleted;
+}
+
 /* ---------------- 报工单（含明细） ---------------- */
 
 function bg_report_items_replace($pdo, $reportId, $items)

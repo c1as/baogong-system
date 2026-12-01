@@ -342,6 +342,67 @@ function bg_orders_usage($pdo, $ids, $excludeReportId = '')
     return $out;
 }
 
+/* 订单报工轨迹：报工次数 / 跨天数 / 首次与最近报工日期，用于列表标注 */
+function bg_orders_trace($pdo, $ids, $excludeReportId = '')
+{
+    $out = array();
+    if (!count($ids)) {
+        return $out;
+    }
+    $ph = implode(',', array_fill(0, count($ids), '?'));
+    $params = $ids;
+    $sql = 'SELECT oid, COUNT(DISTINCT rid) AS times, COUNT(DISTINCT rdate) AS days,
+                   MIN(rdate) AS firstDate, MAX(rdate) AS lastDate
+            FROM (
+              SELECT COALESCE(NULLIF(ri.order_id, \'\'), r.order_id) AS oid, r.id AS rid, r.date AS rdate
+              FROM report_items ri JOIN reports r ON r.id = ri.report_id
+              WHERE COALESCE(NULLIF(ri.order_id, \'\'), r.order_id) IN (' . $ph . ')';
+    if ($excludeReportId !== '') {
+        $sql .= ' AND r.id <> ?';
+        $params[] = $excludeReportId;
+    }
+    $sql .= ') GROUP BY oid';
+    $stmt = $pdo->prepare($sql);
+    $stmt->execute($params);
+    foreach ($stmt as $row) {
+        $out[$row['oid']] = array(
+            'times' => (int)$row['times'],
+            'days' => (int)$row['days'],
+            'firstDate' => isset($row['firstDate']) ? (string)$row['firstDate'] : '',
+            'lastDate' => isset($row['lastDate']) ? (string)$row['lastDate'] : '',
+        );
+    }
+    return $out;
+}
+
+/* 给订单行补已报量、剩余与报工轨迹，列表/详情共用 */
+function bg_orders_enrich($pdo, $items, $excludeReportId = '')
+{
+    $ids = array();
+    foreach ($items as $it) {
+        $ids[] = $it['id'];
+    }
+    $usage = bg_orders_usage($pdo, $ids, $excludeReportId);
+    $trace = bg_orders_trace($pdo, $ids, $excludeReportId);
+    foreach ($items as $i => $it) {
+        $u = isset($usage[$it['id']]) ? $usage[$it['id']] : array('qty' => 0, 'amount' => 0);
+        $t = isset($trace[$it['id']]) ? $trace[$it['id']] : array(
+            'times' => 0,
+            'days' => 0,
+            'firstDate' => '',
+            'lastDate' => '',
+        );
+        $items[$i]['reportedQty'] = $u['qty'];
+        $items[$i]['reportedAmount'] = $u['amount'];
+        $items[$i]['remaining'] = $it['qty'] - $u['qty'];
+        $items[$i]['reportTimes'] = $t['times'];
+        $items[$i]['reportDays'] = $t['days'];
+        $items[$i]['firstReportDate'] = $t['firstDate'];
+        $items[$i]['lastReportDate'] = $t['lastDate'];
+    }
+    return $items;
+}
+
 function bg_bootstrap_counts($pdo)
 {
     return array(

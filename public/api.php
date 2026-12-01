@@ -18,7 +18,7 @@ $BG_THROW = false;
 if (!function_exists('bg_app_version')) {
     function bg_app_version()
     {
-        return '3.6.0';
+        return '3.7.0';
     }
 }
 
@@ -105,9 +105,11 @@ $ACTIONS = array(
     'orders.list' => array('orders', 'orders_list'),
     'orders.search' => array('orders', 'orders_search'),
     'orders.get' => array('orders', 'orders_get'),
+    'orders.detail' => array('orders', 'orders_detail'),
     'order.create' => array('orders', 'order_create'),
     'order.update' => array('orders', 'order_update'),
     'order.delete' => array('orders', 'order_delete'),
+    'order.merge' => array('orders', 'order_merge'),
     'reports.list' => array('reports', 'reports_list'),
     'reports.get' => array('reports', 'reports_get'),
     'report.create' => array('reports', 'report_create'),

@@ -144,6 +144,82 @@ async function deleteReport(id) {
   }
 }
 
+/* 合并订单：把源订单的报工记录并入同零件的目标订单，数量取最大值 */
+async function mergeOrder(id) {
+  let source = (typeof orderStore !== 'undefined' ? orderStore.items : []).find((x) => x && x.id === id);
+  if (!source) {
+    try {
+      const data = await api('GET', 'api.php?action=orders.get&id=' + encodeURIComponent(id));
+      source = data.order;
+    } catch (err) {
+      if (err.status !== 401) toast(err.message, 'err');
+      return;
+    }
+  }
+  if (!source || !source.partId) {
+    toast('该订单未关联零件，无法合并', 'err');
+    return;
+  }
+  let list = [];
+  try {
+    const data = await api(
+      'GET',
+      'api.php?action=orders.search&limit=100&partId=' + encodeURIComponent(source.partId)
+    );
+    list = (data.items || []).filter((x) => x.id !== id);
+  } catch (err) {
+    if (err.status !== 401) toast(err.message, 'err');
+    return;
+  }
+  if (!list.length) {
+    toast('没有同零件的其他订单可合并', 'err');
+    return;
+  }
+  const rows = list
+    .map((o) => {
+      const stat = orderReported(o);
+      return `<label class="merge-item">
+        <input type="radio" name="mergeTarget" value="${esc(o.id)}">
+        <span class="m"><b>${esc(o.no)}</b><span>${esc(o.partNo || '')} · ${esc(
+        o.process || '未指定工序'
+      )} · ${esc(o.date || '')}</span></span>
+        <span class="q">数量 ${fmtQty(o.qty)}<br>已报 ${fmtQty(stat.qty)}</span>
+      </label>`;
+    })
+    .join('');
+  const { root, close } = openModal(
+    `<h3>合并订单</h3>
+     <p>把「${esc(source.no)}」的报工记录并入目标订单，数量取两者最大值，源订单会被删除。</p>
+     <div class="merge-list">${rows}</div>
+     <div class="modal-actions">
+       <button class="btn btn-ghost" data-cancel>取消</button>
+       <button class="btn btn-primary" data-ok>合并</button>
+     </div>`
+  );
+  root.querySelector('[data-cancel]').addEventListener('click', close);
+  root.querySelector('[data-ok]').addEventListener('click', async () => {
+    const picked = root.querySelector('input[name="mergeTarget"]:checked');
+    if (!picked) {
+      toast('请选择目标订单', 'err');
+      return;
+    }
+    const btn = root.querySelector('[data-ok]');
+    btn.disabled = true;
+    btn.textContent = '合并中…';
+    try {
+      await api('POST', 'api.php?action=order.merge', { sourceId: source.id, targetId: picked.value });
+      close();
+      toast('订单已合并', 'ok');
+      await refreshState();
+      if (typeof loadOrders === 'function') loadOrders(true);
+    } catch (err) {
+      btn.disabled = false;
+      btn.textContent = '合并';
+      if (err.status !== 401) toast(err.message, 'err');
+    }
+  });
+}
+
 async function deleteOrder(id) {
   let order;
   try {
@@ -168,7 +244,8 @@ async function deleteOrder(id) {
     await api('POST', 'api.php?action=order.delete&id=' + encodeURIComponent(id));
     toast('订单已删除', 'ok');
     await refreshState();
-    route();
+    if (location.hash.indexOf('#/orders/') === 0) location.hash = '#/orders';
+    else route();
   } catch (err) {
     if (err.status !== 401) toast(err.message, 'err');
   }

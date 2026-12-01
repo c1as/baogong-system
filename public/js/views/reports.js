@@ -8,15 +8,21 @@
 
 /* ==================================================================== 报工记录 */
 
+function orderLinkHtml(orderId, orderNo) {
+  if (!orderNo) return '—';
+  if (!orderId) return esc(orderNo);
+  return `<a class="order-link" href="#/orders/${esc(orderId)}" title="查看该订单的全部报工">${esc(orderNo)}</a>`;
+}
+
 function reportCard(r) {
   const total = round2((r.items || []).reduce((s, it) => s + (Number(it.amount) || 0), 0));
   const qty = round2((r.items || []).reduce((s, it) => s + (Number(it.qty) || 0), 0));
   const rows = (r.items || [])
     .map(
       (it) => `<tr>
-        <td><div class="pname">${esc(it.partNo)}</div><div class="pno">${esc(it.partName || '')}${it.process ? `<span class="m-only">${it.partName ? ' · ' : ''}${esc(it.process)}</span>` : ''}${it.orderNo || r.orderNo ? `<span class="m-only">${it.partName || it.process ? ' · ' : ''}${esc(it.orderNo || r.orderNo)}</span>` : ''}</div></td>
+        <td><div class="pname">${esc(it.partNo)}</div><div class="pno">${esc(it.partName || '')}${it.process ? `<span class="m-only">${it.partName ? ' · ' : ''}${esc(it.process)}</span>` : ''}${it.orderNo || r.orderNo ? `<span class="m-only">${it.partName || it.process ? ' · ' : ''}${orderLinkHtml(it.orderId || r.orderId, it.orderNo || r.orderNo)}</span>` : ''}</div></td>
         <td>${esc(it.process || '—')}</td>
-        <td class="order-col">${esc(it.orderNo || r.orderNo || '—')}</td>
+        <td class="order-col">${orderLinkHtml(it.orderId || r.orderId, it.orderNo || r.orderNo)}</td>
         <td class="num">${fmtQty(it.qty)}</td>
         <td class="num">${Number(it.price).toFixed(2)}</td>
         <td class="num">${Number(it.amount).toFixed(2)}</td>

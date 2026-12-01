@@ -1,7 +1,7 @@
 <?php
 /* 模块: actions/orders
-   Action: orders.list orders.search orders.get order.create order.update order.delete
-   职责: 订单查询与增删改，附带已报量与剩余量
+   Action: orders.list orders.search orders.get orders.detail order.create order.update order.delete order.merge
+   职责: 订单查询、报工轨迹汇总与增删改，附带已报量、剩余量与报工次数
    依赖: lib/repo lib/validate lib/query
    注意: 已报量来自报工明细，勿重复累计 */
 
@@ -25,18 +25,10 @@ function act_orders_list()
     );
     $stmt->execute($params);
     $items = array();
-    $ids = array();
     foreach ($stmt as $row) {
         $items[] = bg_order_row($row);
-        $ids[] = $row['id'];
     }
-    $usage = bg_orders_usage($pdo, $ids);
-    foreach ($items as $i => $it) {
-        $u = isset($usage[$it['id']]) ? $usage[$it['id']] : array('qty' => 0, 'amount' => 0);
-        $items[$i]['reportedQty'] = $u['qty'];
-        $items[$i]['reportedAmount'] = $u['amount'];
-        $items[$i]['remaining'] = $it['qty'] - $u['qty'];
-    }
+    $items = bg_orders_enrich($pdo, $items);
     bg_json(200, array(
         'ok' => true,
         'items' => $items,
@@ -83,18 +75,10 @@ function act_orders_search()
     );
     $stmt->execute($params);
     $items = array();
-    $ids = array();
     foreach ($stmt as $row) {
         $items[] = bg_order_row($row);
-        $ids[] = $row['id'];
     }
-    $usage = bg_orders_usage($pdo, $ids, $exclude);
-    foreach ($items as $i => $it) {
-        $u = isset($usage[$it['id']]) ? $usage[$it['id']] : array('qty' => 0, 'amount' => 0);
-        $items[$i]['reportedQty'] = $u['qty'];
-        $items[$i]['reportedAmount'] = $u['amount'];
-        $items[$i]['remaining'] = $it['qty'] - $u['qty'];
-    }
+    $items = bg_orders_enrich($pdo, $items, $exclude);
     bg_json(200, array('ok' => true, 'items' => $items, 'total' => $total));
     return;
 }
@@ -112,13 +96,100 @@ function act_orders_get()
     if (!$row) {
         bg_fail(404, '订单不存在');
     }
-    $order = bg_order_row($row);
-    $usage = bg_orders_usage($pdo, array($id));
-    $u = isset($usage[$id]) ? $usage[$id] : array('qty' => 0, 'amount' => 0);
-    $order['reportedQty'] = $u['qty'];
-    $order['reportedAmount'] = $u['amount'];
-    $order['remaining'] = $order['qty'] - $u['qty'];
-    bg_json(200, array('order' => $order));
+    $list = bg_orders_enrich($pdo, array(bg_order_row($row)));
+    bg_json(200, array('order' => $list[0]));
+    return;
+}
+
+/* 订单详情：订单本身 + 每次报工明细 + 按日期汇总，供订单轨迹页使用 */
+function act_orders_detail()
+{
+    $pdo = bg_pdo();
+    $id = bg_get('id', 60);
+    if ($id === '') {
+        bg_fail(400, '缺少订单 id');
+    }
+    $stmt = $pdo->prepare('SELECT * FROM orders WHERE id = ?');
+    $stmt->execute(array($id));
+    $row = $stmt->fetch(PDO::FETCH_ASSOC);
+    if (!$row) {
+        bg_fail(404, '订单不存在');
+    }
+    $list = bg_orders_enrich($pdo, array(bg_order_row($row)));
+    $order = $list[0];
+
+    $stmt = $pdo->prepare(
+        'SELECT r.id AS report_id, r.no AS report_no, r.date AS report_date, r.worker, r.workshop, r.note, r.images,
+                ri.part_no, ri.part_name, ri.process, ri.qty, ri.price, ri.amount
+         FROM report_items ri JOIN reports r ON r.id = ri.report_id
+         WHERE COALESCE(NULLIF(ri.order_id, \'\'), r.order_id) = ?
+         ORDER BY COALESCE(r.date, \'\') DESC, COALESCE(r.created_at, \'\') DESC, ri.sort, ri.id'
+    );
+    $stmt->execute(array($id));
+
+    $reports = array();
+    $days = array();
+    foreach ($stmt as $it) {
+        $rid = $it['report_id'];
+        $date = isset($it['report_date']) ? (string)$it['report_date'] : '';
+        if (!isset($reports[$rid])) {
+            $imgs = json_decode(isset($it['images']) ? (string)$it['images'] : '[]', true);
+            $reports[$rid] = array(
+                'id' => $rid,
+                'no' => $it['report_no'],
+                'date' => $date,
+                'worker' => isset($it['worker']) ? $it['worker'] : '',
+                'workshop' => isset($it['workshop']) ? $it['workshop'] : '',
+                'note' => isset($it['note']) ? $it['note'] : '',
+                'images' => is_array($imgs) ? $imgs : array(),
+                'qty' => 0,
+                'amount' => 0,
+                'items' => array(),
+            );
+            if (!isset($days[$date])) {
+                $days[$date] = array('date' => $date, 'qty' => 0, 'amount' => 0, 'reports' => array());
+            }
+            $days[$date]['reports'][] = $rid;
+        }
+        $qty = (float)$it['qty'];
+        $amount = (float)$it['amount'];
+        $reports[$rid]['items'][] = array(
+            'partNo' => isset($it['part_no']) ? $it['part_no'] : '',
+            'partName' => isset($it['part_name']) ? $it['part_name'] : '',
+            'process' => isset($it['process']) ? $it['process'] : '',
+            'qty' => $qty,
+            'price' => (float)$it['price'],
+            'amount' => $amount,
+        );
+        $reports[$rid]['qty'] += $qty;
+        $reports[$rid]['amount'] += $amount;
+        $days[$date]['qty'] += $qty;
+        $days[$date]['amount'] += $amount;
+    }
+
+    $reportList = array_values($reports);
+    $dayList = array();
+    foreach ($days as $d) {
+        $dayList[] = array(
+            'date' => $d['date'],
+            'qty' => $d['qty'],
+            'amount' => $d['amount'],
+            'reportIds' => $d['reports'],
+        );
+    }
+    bg_json(200, array(
+        'order' => $order,
+        'reports' => $reportList,
+        'days' => $dayList,
+        'trace' => array(
+            'times' => $order['reportTimes'],
+            'days' => count($dayList),
+            'qty' => $order['reportedQty'],
+            'amount' => $order['reportedAmount'],
+            'firstDate' => $order['firstReportDate'],
+            'lastDate' => $order['lastReportDate'],
+        ),
+    ));
     return;
 }
 
@@ -216,5 +287,37 @@ function act_order_delete()
         bg_fail(404, '订单不存在');
     }
     bg_json(200, array('ok' => true));
+    return;
+}
+
+/* 把源订单并入目标订单：报工记录改挂目标，数量取最大值，源订单删除 */
+function act_order_merge()
+{
+    global $method;
+    if ($method !== 'POST') {
+        bg_fail(405, '请求方法不支持');
+    }
+    $body = bg_body();
+    $sourceId = isset($body['sourceId']) && is_string($body['sourceId']) ? $body['sourceId'] : '';
+    $targetId = isset($body['targetId']) && is_string($body['targetId']) ? $body['targetId'] : '';
+    if ($sourceId === '' || $targetId === '') {
+        bg_fail(400, '请选择要合并的两个订单');
+    }
+    $pdo = bg_pdo();
+    $pdo->beginTransaction();
+    try {
+        $result = bg_order_merge_into($pdo, $sourceId, $targetId);
+        $pdo->commit();
+    } catch (Throwable $e) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        if ($e instanceof RuntimeException) {
+            bg_fail(400, $e->getMessage());
+        }
+        throw $e;
+    }
+    $list = bg_orders_enrich($pdo, array($result['order']));
+    bg_json(200, array('ok' => true, 'order' => $list[0], 'moved' => $result['moved']));
     return;
 }

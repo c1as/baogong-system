@@ -223,7 +223,8 @@ return array(
 
 | 版本 | 日期 | 内容 | 历史归档 |
 | --- | --- | --- | --- |
-| v3.6 | 2026-11-26 | 安全加固 + 数据层事务化：会话令牌签名与过期（`bg_session_ttl` / `bg_token_claims` / `bg_verify_token`），未设 `APP_PASSWORD` 仅允许本机登录，`bootstrap` 计数改 SQL；新增公网 HTTPS 地址校验与统一 HTTP 客户端；新增 `lib/repo.php`（零件/订单/报工事务化 CRUD、序号生成、明细替换）与 `lib/query.php`（列表与统计 SQL 下推），接口与返回结构不变；插件 `baidu-ocr` 1.3.2、`qwen35-ocr` 1.0.2、`mimo-v26-flash` 1.0.2 增加官方域名白名单，`tencent-vision` 1.0.0 上架插件市场 | 当前版本 |
+| v3.7 | 2026-12-01 | 报工未选订单时的自动建单策略与订单合并：保存时先按「同零件 + 同工序」并入数量未报满的订单（同条件取最近一张），找不到才新建「报工自动创建」订单；订单列表新增「合并」按钮与 `order.merge` 接口，源订单明细改挂目标、数量取最大值、源单删除；改单/删单后自动清理无引用的「报工自动创建」订单 | 当前版本 |
+| v3.6 | 2026-11-26 | 安全加固 + 数据层事务化：会话令牌签名与过期（`bg_session_ttl` / `bg_token_claims` / `bg_verify_token`），未设 `APP_PASSWORD` 仅允许本机登录，`bootstrap` 计数改 SQL；新增公网 HTTPS 地址校验与统一 HTTP 客户端；新增 `lib/repo.php`（零件/订单/报工事务化 CRUD、序号生成、明细替换）与 `lib/query.php`（列表与统计 SQL 下推），接口与返回结构不变；插件 `baidu-ocr` 1.3.2、`qwen35-ocr` 1.0.2、`mimo-v26-flash` 1.0.2 增加官方域名白名单，`tencent-vision` 1.0.0 上架插件市场 | `报工系统-历史版本/baogong-v3.6-20261126.zip` |
 | v3.4 | 2026-11-24 | 内置插件 `handwriting-lexicon` 更新为交接新版（插件 1.1.0）：审查工作台改为逐条判定（判对/判错/撤销、version 乐观锁），新增 `lib/review_judge.php`；新增 90 天到期归档（`reviewRetentionDays` / `reviewArchiveEnabled` / `reviewArchiveDir`，按月归档到 `data/review-archive/`，审计随迁不硬删、目录穿越校验）；整图批量判定改为可选开关；主程序无需改动 | `报工系统-历史版本/baogong-v3.4-20261124.zip` |
 | v3.3 | 2026-11-24 | 修复插件市场安装/升级必然失败：解压临时目录名与插件 id 不一致导致清单二次校验不通过，改为解压到 `.tmp-*/<id>/` 后原子改名；安装响应补 `source=market`；自动清理超 1 小时的遗留临时目录 | `报工系统-历史版本/baogong-v3.3-20261124.zip` |
 | v3.2 | 2026-11-24 | 插件设置页压缩：所有插件卡片（含后续新增）支持折叠，默认收起只留标题/简介/按钮，点标题展开、开关不受影响；顶部「互联网连接测试」与「识别引擎」两卡并排且等高，左卡预留测试输出区避免结果出现时跳动；`bg_plugin_public()` 新增 `source` 字段，仅市场插件显示「卸载插件」，系统必备插件仍不可卸载 | `报工系统-历史版本/baogong-v3.2-20261124.zip` |

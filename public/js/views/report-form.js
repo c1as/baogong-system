@@ -6,7 +6,21 @@
    注意: viewReportForm 为单一大函数，拆内部需单独评审 */
 'use strict';
 
-async function viewReportForm(id, presetPartId) {
+function orderDraftItem(order, part) {
+  const ps = partProcesses(part);
+  const hit = ps.find((x) => x.name === (order.process || ''));
+  const remaining = orderRemaining(order);
+  return {
+    key: uid(),
+    partId: order.partId || (part ? part.id : ''),
+    process: order.process || (ps.length ? ps[0].name : ''),
+    qty: remaining > 0 ? remaining : 1,
+    price: hit ? hit.price : ps.length ? ps[0].price : '',
+    orderId: order.id,
+  };
+}
+
+async function viewReportForm(id, presetPartId, presetOrderId) {
   let rep = null;
   if (id) {
     try {
@@ -36,6 +50,26 @@ async function viewReportForm(id, presetPartId) {
     }
   }
 
+  /* 从订单详情进入：带入订单的零件、工序、剩余数量和订单号 */
+  let presetOrder = null;
+  if (presetOrderId && !id) {
+    try {
+      const data = await api('GET', 'api.php?action=orders.get&id=' + encodeURIComponent(presetOrderId));
+      presetOrder = data.order;
+      if (presetOrder && presetOrder.partId && !presetPart) {
+        presetPart = partCache.get(presetOrder.partId) || null;
+        if (!presetPart) {
+          const pdata = await api('GET', 'api.php?action=parts.get&id=' + encodeURIComponent(presetOrder.partId));
+          presetPart = cachePart(pdata.part);
+        }
+      }
+    } catch (err) {
+      if (err.status === 401) return;
+      presetOrder = null;
+    }
+  }
+  const backHash = presetOrderId ? '#/orders/' + encodeURIComponent(presetOrderId) : '#/reports';
+
   draft = {
     id: rep ? rep.id : null,
     updatedAt: rep ? rep.updatedAt || '' : '',
@@ -53,7 +87,9 @@ async function viewReportForm(id, presetPartId) {
           price: it.price,
           orderId: it.orderId || rep.orderId || '',
         }))
-      : [],
+      : presetOrder
+        ? [orderDraftItem(presetOrder, presetPart)]
+        : [],
     images: rep && Array.isArray(rep.images) ? rep.images.slice() : [],
     newImages: [],
   };
@@ -67,14 +103,29 @@ async function viewReportForm(id, presetPartId) {
     }
   }
 
+  const presetBanner =
+    presetOrder && !rep
+      ? `<div class="trace-preset">
+          ${icon('package', 16)}
+          <span>正在为订单 <a href="#/orders/${esc(presetOrder.id)}">${esc(presetOrder.no)}</a> 报工 · 已报 ${fmtQty(
+            Number(presetOrder.reportedQty) || 0
+          )} / ${fmtQty(presetOrder.qty)} · ${orderRemainText(presetOrder)}</span>
+        </div>`
+      : '';
+
   setHead(
     rep ? '编辑报工单' : '新增报工',
-    rep ? '修改后金额会重新计算' : '每行可选不同订单；不选订单会在保存时按该行自动新建',
-    `<a class="btn btn-ghost" href="#/reports">${icon('back', 16)}返回记录</a>`
+    rep
+      ? '修改后金额会重新计算'
+      : presetOrder
+        ? `已带入订单 ${presetOrder.no}，保存后回到订单详情`
+        : '每行可选不同订单；不选订单会在保存时按该行自动新建',
+    `<a class="btn btn-ghost" href="${backHash}">${icon('back', 16)}${presetOrderId ? '返回订单' : '返回记录'}</a>`
   );
 
   $('#view').innerHTML = `
     <form class="form-card wide" id="reportForm" novalidate>
+      ${presetBanner}
       ${ocrBarHtml()}
       <div class="form-grid">
         <div class="field">
@@ -122,7 +173,7 @@ async function viewReportForm(id, presetPartId) {
       </div>
 
       <div class="form-actions">
-        <a class="btn btn-ghost" href="#/reports">取消</a>
+        <a class="btn btn-ghost" href="${backHash}">取消</a>
         <button class="btn btn-primary" type="submit" id="repSave">保存报工单</button>
       </div>
     </form>`;
@@ -181,6 +232,12 @@ async function viewReportForm(id, presetPartId) {
 
   async function renderItems() {
     await ensureItemData();
+    /* 未手动选过订单的行默认选中第一张未完成订单，避免默认落在「自动新建」 */
+    draft.items.forEach((it) => {
+      if (it.orderTouched || it.orderId) return;
+      const first = orderOptionsOf(it).find((o) => orderRemaining(o) > 0);
+      if (first) it.orderId = first.id;
+    });
     draft.items.forEach((it) => {
       if (!it.orderId) return;
       if (!orderOptionsOf(it).some((o) => o.id === it.orderId)) it.orderId = '';
@@ -199,6 +256,7 @@ async function viewReportForm(id, presetPartId) {
         it.process = ps.length ? ps[0].name : '';
         it.price = ps.length ? ps[0].price : '';
         it.orderId = '';
+        it.orderTouched = false;
         renderItems().then(() => {
           const fresh = $$('.item-row', itemList)[idx];
           if (!fresh) return;
@@ -223,7 +281,7 @@ async function viewReportForm(id, presetPartId) {
           if (hint && sel) {
             const rem = orderRemaining(sel);
             const over = Number(it.qty) > rem;
-            hint.textContent = `剩余 ${fmtQty(rem)}${over ? ' · 超出' : ''}`;
+            hint.textContent = `剩余 ${fmtQty(rem)} / 共 ${fmtQty(sel.qty)}${over ? ' · 超出' : ''}`;
             hint.classList.toggle('warn', over);
           }
         }
@@ -241,11 +299,21 @@ async function viewReportForm(id, presetPartId) {
             $('[data-f="price"]', row).value = hit.price;
           }
           it.orderId = '';
+          it.orderTouched = false;
           updateRow(row, it);
           updateTotals();
           renderItems();
         } else if (f === 'order') {
           it.orderId = e.target.value;
+          it.orderTouched = true;
+          /* 选中订单后把本行工序对齐到订单工序，避免工序与订单不一致 */
+          const sel = orderOptionsOf(it).find((o) => o.id === it.orderId);
+          if (sel && sel.process && sel.process !== it.process) {
+            it.process = sel.process;
+            const ps = partProcesses(partCache.get(it.partId) || null);
+            const hit = ps.find((x) => x.name === it.process);
+            if (hit) it.price = hit.price;
+          }
           renderItems();
         }
       });
@@ -781,7 +849,7 @@ async function viewReportForm(id, presetPartId) {
       if (payload.workshop) localStorage.setItem('bg.workshop', payload.workshop);
       toast(draft.id ? '报工单已更新' : '报工单已保存', 'ok');
       await refreshState();
-      location.hash = '#/reports';
+      location.hash = backHash;
     } catch (err) {
       if (err.status !== 401) toast(err.message, 'err');
       btn.disabled = false;

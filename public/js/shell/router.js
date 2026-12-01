@@ -29,10 +29,11 @@ function route() {
   if (key === 'orders' && seg.length === 1) return viewOrders();
   if (key === 'orders' && seg[1] === 'new') return viewOrderForm(null, params.get('part'));
   if (key === 'orders' && seg[2] === 'edit') return viewOrderForm(seg[1]);
+  if (key === 'orders' && seg.length === 2) return viewOrderDetail(seg[1]);
 
   if (key === 'reports' && seg.length === 1) return viewReports();
-  if (key === 'reports' && seg[1] === 'new') return viewReportForm(null, params.get('part'));
-  if (key === 'reports' && seg[2] === 'edit') return viewReportForm(seg[1]);
+  if (key === 'reports' && seg[1] === 'new') return viewReportForm(null, params.get('part'), params.get('order'));
+  if (key === 'reports' && seg[2] === 'edit') return viewReportForm(seg[1], null, params.get('order'));
 
   if (key === 'stats') return viewStats();
   if (key === 'data') return viewDataStats();

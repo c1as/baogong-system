@@ -21,24 +21,35 @@ function newItem(part) {
     qty: 1,
     price: ps.length ? ps[0].price : '',
     orderId: '',
+    orderTouched: false,
   };
 }
 
 /* 订单下拉：按零件 + 工序远程查询，已报/剩余由服务端计算 */
 function orderCacheKey(partId, process) {
-  return `${draft && draft.id ? draft.id : ''}|${partId}|${process || ''}`;
+  return `${draft && draft.id ? draft.id : ''}|${partId}`;
 }
 
 async function loadOrderOptions(partId, process) {
   const key = orderCacheKey(partId, process);
   if (orderOptionCache.has(key)) return orderOptionCache.get(key);
-  const params = new URLSearchParams({ partId, limit: '50' });
-  if (process) params.set('process', process);
+  /* 取该零件全部订单缓存起来，展示时再按“未完成 / 30 天内已完成”过滤 */
+  const params = new URLSearchParams({ partId, limit: '100' });
   if (draft && draft.id) params.set('excludeReportId', draft.id);
   let items = [];
   try {
     const data = await api('GET', 'api.php?action=orders.search&' + params.toString());
-    items = data.items || [];
+    items = (data.items || []).slice();
+    /* 未报满的排前面，其次按日期、单号倒序 */
+    items.sort((a, b) => {
+      const fa = orderRemaining(a) > 0 ? 0 : 1;
+      const fb = orderRemaining(b) > 0 ? 0 : 1;
+      if (fa !== fb) return fa - fb;
+      const da = String(a.date || '');
+      const db = String(b.date || '');
+      if (da !== db) return db.localeCompare(da);
+      return String(b.no || '').localeCompare(String(a.no || ''));
+    });
   } catch (err) {
     if (err.status !== 401) toast(err.message, 'err');
   }
@@ -46,8 +57,22 @@ async function loadOrderOptions(partId, process) {
   return items;
 }
 
+/* 已完成订单只保留最近 30 天；未完成订单不受日期限制 */
+function orderWithinDays(order, days) {
+  const d = String(order && order.date ? order.date : '');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return true;
+  const t = new Date(d + 'T00:00:00').getTime();
+  if (isNaN(t)) return true;
+  return Date.now() - t <= days * 86400000;
+}
+
 function orderOptionsOf(it) {
-  return orderOptionCache.get(orderCacheKey(it.partId, it.process)) || [];
+  const all = orderOptionCache.get(orderCacheKey(it.partId, it.process)) || [];
+  return all.filter((o) => {
+    if (it.orderId && o.id === it.orderId) return true;
+    if (orderRemaining(o) > 0) return true;
+    return orderWithinDays(o, 30);
+  });
 }
 
 function processCellHtml(it, part) {
@@ -69,25 +94,28 @@ function processCellHtml(it, part) {
 function orderCellHtml(it) {
   const orders = orderOptionsOf(it);
   const selected = orders.find((o) => o.id === it.orderId);
-  let hint = '保存后自动建单';
+  let hint = '保存时按零件与工序自动并入未报满订单，没有则新建';
   let warn = false;
   if (selected) {
     const rem = orderRemaining(selected);
-    hint = `剩余 ${fmtQty(rem)}`;
+    hint = `剩余 ${fmtQty(rem)} / 共 ${fmtQty(selected.qty)}`;
     if (Number(it.qty) > rem) {
       hint += ' · 超出';
       warn = true;
     }
   } else if (it.orderId) {
-    hint = '订单不可用，保存后自动建单';
+    hint = '订单不可用，保存时自动处理';
     warn = true;
   }
-  const opts = ['<option value="">自动新建</option>'].concat(
-    orders.map((o) => {
-      const rem = orderRemaining(o);
-      return `<option value="${o.id}" ${o.id === it.orderId ? 'selected' : ''}>${esc(o.no)}（剩 ${fmtQty(rem)}）</option>`;
-    })
-  );
+  /* 已有订单排在“自动新建”前面，有未完成订单时优先展示 */
+  const opts = orders.map((o) => {
+    const rem = orderRemaining(o);
+    const proc = o.process ? o.process : '无工序';
+    const left = rem < 0 ? `超 ${fmtQty(-rem)}` : `剩 ${fmtQty(rem)}`;
+    const label = `${o.no}（${proc} · ${left}/共 ${fmtQty(o.qty)}）`;
+    return `<option value="${o.id}" ${o.id === it.orderId ? 'selected' : ''}>${esc(label)}</option>`;
+  });
+  opts.push(`<option value="" ${!it.orderId ? 'selected' : ''}>自动新建（不指定订单）</option>`);
   if (it.orderId && !selected) {
     opts.push(`<option value="${esc(it.orderId)}" selected>${esc(it.orderId)}</option>`);
   }
