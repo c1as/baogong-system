@@ -4,6 +4,11 @@
    依赖: lib/http
    注意: 报工单归一化会联动订单冗余字段 */
 
+/* 单条报工数量上限，可按业务规模调整；超限直接拒绝，避免静默截断 */
+if (!defined('BG_QTY_MAX')) {
+    define('BG_QTY_MAX', 10000);
+}
+
 /* ================================================================ 零件 */
 
 function bg_normalize_processes($in, $existing)
@@ -222,7 +227,7 @@ function bg_normalize_report($in, $existing, $db)
             bg_fail(400, '第 ' . $idx . ' 条明细的零件不存在，请重新选择');
         }
         $part = $partMap[$partId];
-        $qty = bg_num(isset($it['qty']) ? $it['qty'] : 0, '第 ' . $idx . ' 条数量', 0, 1000000);
+        $qty = bg_num(isset($it['qty']) ? $it['qty'] : 0, '第 ' . $idx . ' 条数量', 0, BG_QTY_MAX);
         if ($qty <= 0) {
             bg_fail(400, '第 ' . $idx . ' 条数量必须大于 0');
         }

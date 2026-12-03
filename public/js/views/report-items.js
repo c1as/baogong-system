@@ -82,7 +82,9 @@ function processCellHtml(it, part) {
   }
   const names = ps.map((x) => x.name);
   if (it.process && !names.includes(it.process)) names.unshift(it.process);
-  return `<select class="select" data-f="process">${names
+  /* 工序留空（如 OCR 待确认行）时给出占位项，避免浏览器默认显示首道工序造成误解 */
+  const placeholder = it.process ? '' : '<option value="" selected>请选择工序</option>';
+  return `<select class="select" data-f="process">${placeholder}${names
     .map((n) => {
       const p = ps.find((x) => x.name === n);
       const label = p ? `${n}（${money(p.price)}）` : n;

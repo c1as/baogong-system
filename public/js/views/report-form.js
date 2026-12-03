@@ -8,6 +8,9 @@
 
 const REPORT_DRAFT_KEY = 'bg.reportDraft.v1';
 const REPORT_DRAFT_MAX_AGE = 7 * 86400000;
+/* OCR 自动填充的最低置信度：低于该值时只填零件，工序与单价转为待确认，避免误填
+   按现场实测准确率调整；调低填得更多，但误填风险更高 */
+const OCR_MIN_CONFIDENCE = 0.75;
 
 function loadReportDraft() {
   try {
@@ -553,6 +556,9 @@ async function viewReportForm(id, presetPartId, presetOrderId) {
 
   async function applyRecognized(res) {
     const f = res.fields || {};
+    const confidence = Number(res.confidence);
+    /* 未返回置信度时按低置信度处理，宁可不填也不误填单价 */
+    const lowConf = !(confidence >= OCR_MIN_CONFIDENCE);
     let dateFilled = false;
     if (f.date) {
       $('#rDate').value = f.date;
@@ -561,6 +567,7 @@ async function viewReportForm(id, presetPartId, presetOrderId) {
 
     const recs = Array.isArray(f.items) ? f.items : [];
     const notes = [];
+    const pending = [];
     let filled = 0;
     if (recs.length) {
       if (draft.items.every((it) => !it.partId)) draft.items = [];
@@ -571,15 +578,33 @@ async function viewReportForm(id, presetPartId, presetOrderId) {
           notes.push(`零件库中没有「${rec.partNo || rec.partName || '未识别'}」，该行未填充`);
           return;
         }
-        const p = pickProcess(part, rec.process);
-        if (rec.process && !matchProcessName(part, rec.process) && partProcesses(part).length) {
-          notes.push(`${part.no} 的工序「${rec.process}」不在工序表，已改用「${p.name}」`);
+        const qty = Number(rec.qty) > 0 ? rec.qty : 1;
+        const procName = matchProcessName(part, rec.process);
+        /* 低置信度或工序匹配不上时，不猜工序和单价，留给待确认卡片人工点选 */
+        if (lowConf || !procName) {
+          const reason = lowConf
+            ? `整体置信度低于 ${Math.round(OCR_MIN_CONFIDENCE * 100)}%`
+            : `工序「${rec.process || '未识别'}」不在工序表`;
+          notes.push(`${part.no} 第 ${i + 1} 行：${reason}，工序与单价待确认`);
+          const item = {
+            key: uid(),
+            partId: part.id,
+            process: '',
+            qty,
+            price: '',
+            orderId: '',
+            needsConfirm: true,
+          };
+          draft.items.push(item);
+          pending.push({ line: i + 1, part, ocrProcess: rec.process || '', itemKey: item.key });
+          return;
         }
+        const p = pickProcess(part, rec.process);
         draft.items.push({
           key: uid(),
           partId: part.id,
           process: p.name,
-          qty: Number(rec.qty) > 0 ? rec.qty : 1,
+          qty,
           price: p.price,
           orderId: '',
         });
@@ -588,7 +613,7 @@ async function viewReportForm(id, presetPartId, presetOrderId) {
       if (!draft.items.length) draft.items.push(newItem());
       renderItems();
     }
-    return { filled, dateFilled, notes };
+    return { filled, dateFilled, notes, pending };
   }
 
   /* ---------- 手动填充：点选识别原文 ---------- */
@@ -677,6 +702,8 @@ async function viewReportForm(id, presetPartId, presetOrderId) {
     const bits = [];
     if (info.filled) bits.push(`填充 ${info.filled} 行`);
     if (info.dateFilled) bits.push('已更新日期');
+    const pending = Array.isArray(info.pending) ? info.pending : [];
+    if (pending.length) bits.push(`待确认 ${pending.length} 行`);
     if (!bits.length) bits.push('未填充字段');
 
     const rawLines = String(res.raw || '')
@@ -705,12 +732,43 @@ async function viewReportForm(id, presetPartId, presetOrderId) {
       })
       .join('');
 
+    /* 低置信度行：列出识别到的零件与工序，从工序表点选后回填单价 */
+    const pendingHtml = pending.length
+      ? `<div class="ocr-pending">
+          <div class="ocr-pending-head">${icon('alert', 14)}<span>待确认 ${pending.length} 行</span><i>低置信度或工序未匹配，已留空工序与单价</i></div>
+          ${pending
+            .map((p) => {
+              const ps = partProcesses(p.part);
+              const opts = ps.length
+                ? `<option value="">选择工序回填</option>${ps
+                    .map(
+                      (x) =>
+                        `<option value="${esc(x.name)}">${esc(x.name)}${
+                          x.price !== '' && x.price !== undefined && x.price !== null ? ` · ${money(x.price)}` : ''
+                        }</option>`
+                    )
+                    .join('')}`
+                : '<option value="">该零件暂无工序</option>';
+              return `<div class="ocr-pending-row" data-line="${p.line}">
+                  <div class="op-main">
+                    <span class="op-line">第 ${p.line} 行</span>
+                    <span class="op-part">${esc(p.part.no || '')}</span>
+                    <span class="op-proc">识别工序：${esc(p.ocrProcess || '未识别')}</span>
+                  </div>
+                  <select class="select op-proc-sel" data-key="${esc(p.itemKey)}"${ps.length ? '' : ' disabled'}>${opts}</select>
+                </div>`;
+            })
+            .join('')}
+        </div>`
+      : '';
+
     box.innerHTML = `<div class="ocr-sum">
         <span class="ocr-ok">${icon('check', 15)}识别完成</span>
         <span>${esc((res.plugin && res.plugin.name) || res.engine || '识别插件')} · 置信度 ${conf}% · ${esc(bits.join(' · '))}</span>
         <button type="button" class="ocr-close" id="ocrDismiss" aria-label="收起">${icon('x', 14)}</button>
       </div>
       ${warns.length ? `<ul class="ocr-warn">${warns.map((w) => `<li>${esc(w)}</li>`).join('')}</ul>` : ''}
+      ${pendingHtml}
       ${
         lineHtml
           ? `<div class="ocr-raw">
@@ -737,6 +795,29 @@ async function viewReportForm(id, presetPartId, presetOrderId) {
       }`;
     box.hidden = false;
     $('#ocrDismiss', box).addEventListener('click', () => (box.hidden = true));
+
+    /* 待确认卡片：在工序表里点选后回填该行工序与单价 */
+    $$('.op-proc-sel', box).forEach((sel) => {
+      sel.addEventListener('change', () => {
+        const it = draft.items.find((x) => x.key === sel.dataset.key);
+        if (!it || !sel.value) return;
+        const part = partCache.get(it.partId) || null;
+        it.process = sel.value;
+        it.price = partPriceOf(part, sel.value);
+        it.needsConfirm = false;
+        renderItems();
+        const row = sel.closest('.ocr-pending-row');
+        if (row) {
+          row.classList.add('done');
+          sel.disabled = true;
+        }
+        const line = row ? Number(row.dataset.line) : 0;
+        toast(
+          `第 ${line} 行已回填 ${it.process}${it.price !== '' ? ' · ' + money(it.price) : ''}`,
+          'ok'
+        );
+      });
+    });
 
     const fillBar = $('#ocrFill', box);
     if (!fillBar) return;
