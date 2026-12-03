@@ -67,6 +67,59 @@ function bg_snapshot_counts()
     return $out;
 }
 
+/* 自动备份状态：记录最近成功时间与失败原因，供备份面板展示 */
+function bg_backup_status_load()
+{
+    global $BACKUP_DIR;
+    $out = array('lastSuccessAt' => '', 'lastAutoAt' => '', 'lastError' => null);
+    $file = $BACKUP_DIR . '/status.json';
+    if (!is_file($file)) {
+        return $out;
+    }
+    $raw = @file_get_contents($file);
+    $data = $raw === false ? null : json_decode($raw, true);
+    if (!is_array($data)) {
+        return $out;
+    }
+    if (isset($data['lastSuccessAt']) && is_string($data['lastSuccessAt'])) {
+        $out['lastSuccessAt'] = $data['lastSuccessAt'];
+    }
+    if (isset($data['lastAutoAt']) && is_string($data['lastAutoAt'])) {
+        $out['lastAutoAt'] = $data['lastAutoAt'];
+    }
+    if (isset($data['lastError']) && is_array($data['lastError'])) {
+        $out['lastError'] = $data['lastError'];
+    }
+    return $out;
+}
+
+function bg_backup_status_save($status)
+{
+    global $BACKUP_DIR;
+    @file_put_contents(
+        $BACKUP_DIR . '/status.json',
+        json_encode($status, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+        LOCK_EX
+    );
+}
+
+/* 快照完整性校验：文件非空，且 SQLite integrity_check 为 ok */
+function bg_snapshot_verify($path)
+{
+    if (!is_file($path) || (int)@filesize($path) <= 0) {
+        return false;
+    }
+    try {
+        $pdo = new PDO('sqlite:' . $path);
+        $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+        $res = $pdo->query('PRAGMA integrity_check')->fetchColumn();
+        $pdo = null;
+        return strtolower(trim((string)$res)) === 'ok';
+    } catch (Throwable $e) {
+        return false;
+    }
+}
+
 function bg_snapshot_create($reason = 'manual', $note = '')
 {
     global $BACKUP_DIR, $DB_FILE;
@@ -83,6 +136,11 @@ function bg_snapshot_create($reason = 'manual', $note = '')
             throw new RuntimeException('创建快照失败：' . $e->getMessage());
         }
     }
+    /* 文件不完整（磁盘满 / 复制中断）时不写元数据，并让调用方知道失败 */
+    if (!bg_snapshot_verify($target)) {
+        @unlink($target);
+        throw new RuntimeException('快照校验失败：备份文件不完整');
+    }
     $counts = bg_snapshot_counts();
     $meta = bg_snapshot_meta_load();
     $meta[$name] = array(
@@ -97,6 +155,14 @@ function bg_snapshot_create($reason = 'manual', $note = '')
     );
     bg_snapshot_meta_save($meta);
     bg_snapshot_prune();
+    /* 只有快照真正落盘并通过校验后才更新成功状态 */
+    $status = bg_backup_status_load();
+    $status['lastSuccessAt'] = date('Y-m-d H:i:s');
+    if ($reason === 'auto') {
+        $status['lastAutoAt'] = $status['lastSuccessAt'];
+    }
+    $status['lastError'] = null;
+    bg_backup_status_save($status);
     return $meta[$name];
 }
 
@@ -199,11 +265,32 @@ function bg_backup_once()
     if (is_file($stamp)) {
         $last = (int)@file_get_contents($stamp);
     }
-    if (time() - $last < 43200) {
+    if ($last > 0 && time() - $last < 43200) {
         return;
     }
-    @file_put_contents($stamp, (string)time());
-    bg_snapshot_create('auto', '');
+    $status = bg_backup_status_load();
+    $lastError = isset($status['lastError']) && is_array($status['lastError']) ? $status['lastError'] : null;
+    /* 失败后 10 分钟内不重试，避免每次请求都重复失败拖慢页面 */
+    if ($lastError && isset($lastError['ts']) && time() - (int)$lastError['ts'] < 600) {
+        return;
+    }
+    try {
+        $item = bg_snapshot_create('auto', '');
+        if (!$item) {
+            return;
+        }
+        /* 快照成功后再更新时间戳，失败时下个请求仍会重试 */
+        @file_put_contents($stamp, (string)time());
+    } catch (Throwable $e) {
+        $status = bg_backup_status_load();
+        $status['lastError'] = array(
+            'at' => date('Y-m-d H:i:s'),
+            'ts' => time(),
+            'message' => $e->getMessage(),
+        );
+        bg_backup_status_save($status);
+        @error_log('[baogong] auto backup failed: ' . $e->getMessage());
+    }
 }
 
 function bg_backup_force($reason = 'manual', $note = '')

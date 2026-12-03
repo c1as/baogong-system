@@ -38,9 +38,16 @@ async function loadSnapshots(box) {
   try {
     const data = await api('GET', 'api.php?action=backup.list');
     const items = data.snapshots || [];
+    const st = data.status || {};
+    let autoText = '';
+    if (st.lastError && st.lastError.message) {
+      autoText = ` · 自动备份失败：${st.lastError.message}`;
+    } else if (st.lastAutoAt) {
+      autoText = ` · 最近自动备份 ${snapTime(st.lastAutoAt)}`;
+    }
     meta.textContent = `${fmtQty(items.length)} 份 · ${fmtBytes(data.totalBytes || 0)} · 自动快照保留 ${fmtQty(
       data.autoKeep || 20
-    )} 份`;
+    )} 份${autoText}`;
     list.innerHTML = items.length
       ? items.map(snapItemHtml).join('')
       : `<div class="snap-empty">还没有快照，点上方按钮创建第一份。</div>`;

@@ -501,6 +501,19 @@ function bg_report_row_by_no($pdo, $no)
     );
 }
 
+/* 按客户端幂等令牌取报工单；重复提交时直接返回已创建的单据 */
+function bg_report_by_token($pdo, $token)
+{
+    $token = trim((string)$token);
+    if ($token === '') {
+        return null;
+    }
+    $stmt = $pdo->prepare('SELECT id FROM reports WHERE client_token = ? LIMIT 1');
+    $stmt->execute(array($token));
+    $id = $stmt->fetchColumn();
+    return $id === false ? null : bg_report_by_id($pdo, (string)$id);
+}
+
 /* 报工明细里引用到的零件/订单 id，用于按需取校验数据 */
 function bg_report_item_refs($in)
 {

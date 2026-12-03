@@ -111,12 +111,25 @@ function act_report_create()
     $body = bg_body();
     $in = isset($body['report']) && is_array($body['report']) ? $body['report'] : $body;
     $pdo = bg_pdo();
+    /* 客户端幂等令牌：同一次提交重试（如网络超时）直接返回已创建的单据，避免重复报工 */
+    $token = isset($body['clientToken']) && is_string($body['clientToken']) ? trim($body['clientToken']) : '';
+    if (strlen($token) > 80) {
+        $token = substr($token, 0, 80);
+    }
+    if ($token !== '') {
+        $dup = bg_report_by_token($pdo, $token);
+        if ($dup) {
+            bg_json(200, array('report' => $dup, 'duplicated' => true));
+            return;
+        }
+    }
     $date = bg_date(isset($in['date']) ? $in['date'] : '');
     list($partIds, $orderIds) = bg_report_item_refs($in);
     $parts = bg_parts_by_ids($pdo, $partIds);
     $orders = bg_orders_by_ids($pdo, $orderIds);
     $in['no'] = isset($in['no']) && is_string($in['no']) ? trim($in['no']) : '';
 
+    $savedImages = array();
     $pdo->beginTransaction();
     try {
         if ($in['no'] === '') {
@@ -152,15 +165,29 @@ function act_report_create()
         $newImages = isset($body['newImages']) && is_array($body['newImages']) ? array_slice($body['newImages'], 0, 6) : array();
         foreach ($newImages as $dataUrl) {
             if (is_string($dataUrl) && strpos($dataUrl, 'data:') === 0) {
-                $images[] = bg_image_save('attachments', bg_attach_base(), $dataUrl);
+                $f = bg_image_save('attachments', bg_attach_base(), $dataUrl);
+                $images[] = $f;
+                $savedImages[] = $f;
             }
         }
         $report['images'] = $images;
+        $report['clientToken'] = $token;
         bg_report_insert($pdo, $report);
         $pdo->commit();
     } catch (Throwable $e) {
         if ($pdo->inTransaction()) {
             $pdo->rollBack();
+        }
+        /* 写库失败：清理已落盘的新附件，避免留下失联文件 */
+        foreach ($savedImages as $f) {
+            bg_image_remove($f);
+        }
+        if ($token !== '') {
+            $dup = bg_report_by_token($pdo, $token);
+            if ($dup) {
+                bg_json(200, array('report' => $dup, 'duplicated' => true));
+                return;
+            }
         }
         if (bg_unique_error($e)) {
             bg_fail(400, '报工单号「' . $in['no'] . '」已存在');
@@ -195,6 +222,7 @@ function act_report_update()
     $orders = bg_orders_by_ids($pdo, $orderIds);
     $in['no'] = isset($in['no']) && is_string($in['no']) ? trim($in['no']) : '';
 
+    $savedNew = array();
     $pdo->beginTransaction();
     try {
         if ($in['no'] === '') {
@@ -251,13 +279,19 @@ function act_report_update()
         $newImages = isset($body['newImages']) && is_array($body['newImages']) ? array_slice($body['newImages'], 0, 6) : array();
         foreach ($newImages as $dataUrl) {
             if (is_string($dataUrl) && strpos($dataUrl, 'data:') === 0) {
-                $kept[] = bg_image_save('attachments', bg_attach_base(), $dataUrl);
+                $f = bg_image_save('attachments', bg_attach_base(), $dataUrl);
+                $kept[] = $f;
+                $savedNew[] = $f;
             }
         }
         $report['images'] = $kept;
         if (bg_report_update($pdo, $report, $existing['updatedAt']) < 1) {
             if ($pdo->inTransaction()) {
                 $pdo->rollBack();
+            }
+            /* 写库未成功：清理本次新落盘的附件 */
+            foreach ($savedNew as $f) {
+                bg_image_remove($f);
             }
             bg_fail(409, '该报工单已被他人修改，请刷新后重试');
         }
@@ -270,6 +304,10 @@ function act_report_update()
     } catch (Throwable $e) {
         if ($pdo->inTransaction()) {
             $pdo->rollBack();
+        }
+        /* 写库失败：清理本次新落盘的附件，避免留下失联文件 */
+        foreach ($savedNew as $f) {
+            bg_image_remove($f);
         }
         if (bg_unique_error($e)) {
             bg_fail(400, '报工单号「' . $in['no'] . '」已存在');

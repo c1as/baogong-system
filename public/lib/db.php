@@ -6,7 +6,7 @@
 
 /* schema 版本：改表/索引时 +1，由 PRAGMA user_version 驱动，只在升级后的首个请求执行 DDL */
 if (!defined('BG_SCHEMA_VERSION')) {
-    define('BG_SCHEMA_VERSION', 3);
+    define('BG_SCHEMA_VERSION', 4);
 }
 
 /* 旧版扁平结构一次性迁移到 data/{db,snapshots,images/parts,images/attachments} */
@@ -289,6 +289,7 @@ function bg_sqlite_schema($pdo)
             order_id TEXT,
             order_no TEXT,
             images TEXT DEFAULT '[]',
+            client_token TEXT DEFAULT '',
             created_at TEXT,
             updated_at TEXT
         )",
@@ -339,6 +340,23 @@ function bg_sqlite_schema($pdo)
         } catch (Throwable $e) {
             /* 并发初始化时可能已被另一个请求加上，忽略 */
         }
+    }
+    /* v4：报工单客户端幂等令牌；旧库补列后再建唯一索引（空令牌不参与唯一约束） */
+    $cols = array();
+    foreach ($pdo->query('PRAGMA table_info(reports)') as $c) {
+        $cols[$c['name']] = true;
+    }
+    if (!isset($cols['client_token'])) {
+        try {
+            $pdo->exec("ALTER TABLE reports ADD COLUMN client_token TEXT DEFAULT ''");
+        } catch (Throwable $e) {
+            /* 并发初始化时可能已被另一个请求加上，忽略 */
+        }
+    }
+    try {
+        $pdo->exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_reports_client_token ON reports(client_token) WHERE client_token <> ''");
+    } catch (Throwable $e) {
+        /* 令牌重复的历史数据或并发建索引失败时不阻断启动，提交时仍会回查 */
     }
 }
 

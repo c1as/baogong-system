@@ -6,6 +6,38 @@
    注意: viewReportForm 为单一大函数，拆内部需单独评审 */
 'use strict';
 
+const REPORT_DRAFT_KEY = 'bg.reportDraft.v1';
+const REPORT_DRAFT_MAX_AGE = 7 * 86400000;
+
+function loadReportDraft() {
+  try {
+    const raw = localStorage.getItem(REPORT_DRAFT_KEY);
+    if (!raw) return null;
+    const d = JSON.parse(raw);
+    if (!d || !Array.isArray(d.items)) return null;
+    if (d.savedAt && Date.now() - Number(d.savedAt) > REPORT_DRAFT_MAX_AGE) {
+      localStorage.removeItem(REPORT_DRAFT_KEY);
+      return null;
+    }
+    return d;
+  } catch (err) {
+    return null;
+  }
+}
+
+function clearReportDraft() {
+  try {
+    localStorage.removeItem(REPORT_DRAFT_KEY);
+  } catch (err) {
+    /* 隐私模式下 localStorage 不可用时忽略 */
+  }
+}
+
+function newClientToken() {
+  if (window.crypto && typeof window.crypto.randomUUID === 'function') return window.crypto.randomUUID();
+  return 'r-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10);
+}
+
 function orderDraftItem(order, part) {
   const ps = partProcesses(part);
   const hit = ps.find((x) => x.name === (order.process || ''));
@@ -92,7 +124,30 @@ async function viewReportForm(id, presetPartId, presetOrderId) {
         : [],
     images: rep && Array.isArray(rep.images) ? rep.images.slice() : [],
     newImages: [],
+    clientToken: newClientToken(),
   };
+  /* 新增报工：恢复上次未提交的草稿（日期 / 明细 / 数量 / 备注；图片不暂存） */
+  let restoredDraft = false;
+  if (!id && !presetOrderId && !presetPartId) {
+    const saved = loadReportDraft();
+    if (saved) {
+      draft.date = saved.date || draft.date;
+      draft.worker = saved.worker || draft.worker;
+      draft.workshop = saved.workshop || draft.workshop;
+      draft.note = saved.note || '';
+      draft.no = saved.no || '';
+      draft.items = saved.items.map((it) => ({
+        key: uid(),
+        partId: it.partId || '',
+        process: it.process || '',
+        qty: it.qty === '' || it.qty === null || it.qty === undefined ? '' : it.qty,
+        price: it.price === '' || it.price === null || it.price === undefined ? '' : it.price,
+        orderId: it.orderId || '',
+        orderTouched: !!it.orderTouched,
+      }));
+      restoredDraft = true;
+    }
+  }
   if (!draft.items.length) draft.items.push(newItem(presetPart));
   orderOptionCache = new Map();
   if (rep) {
@@ -180,6 +235,55 @@ async function viewReportForm(id, presetPartId, presetOrderId) {
 
   const itemList = $('#itemList');
   const attachList = $('#attachList');
+
+  /* ---------------- 草稿自动保存（仅新增单据，图片不暂存） ---------------- */
+  let draftTimer = null;
+
+  function collectDraft() {
+    return {
+      savedAt: Date.now(),
+      no: $('#rNo').value,
+      date: $('#rDate').value,
+      worker: $('#rWorker').value,
+      workshop: $('#rWorkshop').value,
+      note: $('#rNote').value,
+      items: draft.items.map((it) => ({
+        partId: it.partId || '',
+        process: it.process || '',
+        qty: it.qty === null || it.qty === undefined ? '' : it.qty,
+        price: it.price === null || it.price === undefined ? '' : it.price,
+        orderId: it.orderId || '',
+        orderTouched: !!it.orderTouched,
+      })),
+    };
+  }
+
+  /* 只在「新增报工」页保存草稿；编辑单据、从订单/零件带入的表单不写草稿 */
+  function draftAllowed() {
+    return !draft.id && !presetOrderId && !presetPartId;
+  }
+
+  function saveDraftNow() {
+    if (!draftAllowed()) return;
+    if (!document.getElementById('reportForm')) return;
+    const data = collectDraft();
+    const hasItem = data.items.some((it) => it.partId);
+    if (!hasItem && !data.note.trim() && !data.no.trim()) {
+      clearReportDraft();
+      return;
+    }
+    try {
+      localStorage.setItem(REPORT_DRAFT_KEY, JSON.stringify(data));
+    } catch (err) {
+      /* 存储不可用时静默失败，不影响填写 */
+    }
+  }
+
+  function scheduleSaveDraft() {
+    if (!draftAllowed()) return;
+    clearTimeout(draftTimer);
+    draftTimer = setTimeout(saveDraftNow, 500);
+  }
 
   itemList.addEventListener('click', (e) => {
     const btn = e.target.closest('.pdc-toggle');
@@ -325,10 +429,14 @@ async function viewReportForm(id, presetPartId, presetOrderId) {
       });
     });
     updateTotals();
+    scheduleSaveDraft();
   }
 
   renderItems();
   renderAttachments();
+  $('#reportForm').addEventListener('input', scheduleSaveDraft);
+  $('#reportForm').addEventListener('change', scheduleSaveDraft);
+  if (restoredDraft) toast('已恢复上次未提交的报工草稿', 'ok');
 
   /* ---------------- 拍照识别（插件） ---------------- */
 
@@ -829,6 +937,7 @@ async function viewReportForm(id, presetPartId, presetOrderId) {
       })),
       images: draft.images,
       newImages: draft.newImages,
+      clientToken: draft.clientToken,
     };
 
     if (!payload.date) return toast('请选择日期', 'err');
@@ -845,6 +954,8 @@ async function viewReportForm(id, presetPartId, presetOrderId) {
     try {
       if (draft.id) await api('POST', 'api.php?action=report.update&id=' + encodeURIComponent(draft.id), payload);
       else await api('POST', 'api.php?action=report.create', payload);
+      clearTimeout(draftTimer);
+      if (draftAllowed()) clearReportDraft();
       localStorage.setItem('bg.worker', payload.worker);
       if (payload.workshop) localStorage.setItem('bg.workshop', payload.workshop);
       toast(draft.id ? '报工单已更新' : '报工单已保存', 'ok');

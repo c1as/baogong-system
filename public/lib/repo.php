@@ -546,8 +546,8 @@ function bg_report_items_replace($pdo, $reportId, $items)
 function bg_report_insert($pdo, $report)
 {
     $stmt = $pdo->prepare(
-        'INSERT INTO reports (id, no, date, worker, workshop, note, order_id, order_no, images, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+        'INSERT INTO reports (id, no, date, worker, workshop, note, order_id, order_no, images, client_token, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
     );
     $stmt->execute(array(
         (string)$report['id'],
@@ -559,6 +559,7 @@ function bg_report_insert($pdo, $report)
         isset($report['orderId']) ? (string)$report['orderId'] : '',
         isset($report['orderNo']) ? (string)$report['orderNo'] : '',
         bg_json_list(isset($report['images']) ? $report['images'] : array()),
+        isset($report['clientToken']) ? (string)$report['clientToken'] : '',
         isset($report['createdAt']) ? (string)$report['createdAt'] : gmdate('Y-m-d\TH:i:s\Z'),
         isset($report['updatedAt']) ? (string)$report['updatedAt'] : gmdate('Y-m-d\TH:i:s\Z'),
     ));

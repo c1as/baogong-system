@@ -65,6 +65,7 @@ function act_backup_list()
     });
     bg_json(200, array(
         'snapshots' => $items,
+        'status' => bg_backup_status_load(),
         'autoKeep' => 20,
         'manualKeep' => 60,
         'totalBytes' => array_sum(array_map(function ($x) {
