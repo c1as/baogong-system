@@ -297,10 +297,11 @@ function act_report_update()
         }
         /* 补选订单后，旧明细里已无引用的自动订单一并清掉 */
         bg_order_cleanup_auto($pdo, $oldOrderIds);
+        $pdo->commit();
+        /* 写库成功后再删附件，避免回滚时误删已入库文件 */
         foreach ($toRemove as $f) {
             bg_image_remove($f);
         }
-        $pdo->commit();
     } catch (Throwable $e) {
         if ($pdo->inTransaction()) {
             $pdo->rollBack();
@@ -333,9 +334,6 @@ function act_report_delete()
         }
     }
     $imgs = isset($existing['images']) && is_array($existing['images']) ? $existing['images'] : array();
-    foreach ($imgs as $f) {
-        bg_image_remove($f);
-    }
     $pdo->beginTransaction();
     try {
         bg_report_delete($pdo, $id);
@@ -347,6 +345,10 @@ function act_report_delete()
             $pdo->rollBack();
         }
         throw $e;
+    }
+    /* 写库成功后再删图片，回滚路径不删除任何附件 */
+    foreach ($imgs as $f) {
+        bg_image_remove($f);
     }
     bg_json(200, array('ok' => true));
     return;
