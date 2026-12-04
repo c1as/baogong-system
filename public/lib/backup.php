@@ -229,15 +229,10 @@ function bg_snapshot_prune()
     return $meta;
 }
 
-/* 用快照覆盖当前数据库；覆盖前先自动存一份“恢复前”快照 */
-function bg_snapshot_restore($name)
+/* 用已有快照文件覆盖当前数据库（不做校验与额外备份）；供恢复与自动回滚复用 */
+function bg_snapshot_overwrite($src)
 {
-    global $BACKUP_DIR, $DB_FILE, $BG_PDO, $BG_SNAP;
-    $src = bg_snapshot_path($name);
-    if ($src === '') {
-        throw new RuntimeException('快照不存在，可能已被清理');
-    }
-    bg_snapshot_create('pre-restore', '恢复《' . basename($src) . '》前自动备份');
+    global $DB_FILE, $BG_PDO, $BG_SNAP;
     $pdo = bg_pdo();
     try {
         $pdo->exec('PRAGMA wal_checkpoint(TRUNCATE)');
@@ -251,7 +246,52 @@ function bg_snapshot_restore($name)
     if (!@copy($src, $DB_FILE)) {
         throw new RuntimeException('写入数据库失败，请检查 data 目录权限');
     }
-    return true;
+}
+
+/* 用快照覆盖当前数据库；覆盖前先自动存一份“恢复前”快照，返回该快照元信息 */
+function bg_snapshot_restore($name)
+{
+    $src = bg_snapshot_path($name);
+    if ($src === '') {
+        throw new RuntimeException('快照不存在，可能已被清理');
+    }
+    $pre = bg_snapshot_create('pre-restore', '恢复《' . basename($src) . '》前自动备份');
+    bg_snapshot_overwrite($src);
+    return $pre;
+}
+
+/* 恢复后条数校验：与期望条数比对，不一致时用恢复前快照覆盖回滚，并写校验日志 */
+function bg_restore_verify($expect, $before, $preFile, $target)
+{
+    $after = bg_snapshot_counts();
+    $mismatch = array();
+    foreach (array('parts', 'orders', 'reports') as $k) {
+        if (!isset($expect[$k]) || !is_numeric($expect[$k])) {
+            continue;
+        }
+        if ((int)$after[$k] !== (int)$expect[$k]) {
+            $mismatch[] = $k;
+        }
+    }
+    $rolledBack = false;
+    if ($mismatch) {
+        $prePath = (string)$preFile !== '' ? bg_snapshot_path($preFile) : '';
+        if ($prePath !== '') {
+            bg_snapshot_overwrite($prePath);
+            $after = bg_snapshot_counts();
+            $rolledBack = true;
+        }
+    }
+    bg_log_write(array(
+        'action' => 'restore_verify',
+        'target' => (string)$target,
+        'before' => $before,
+        'after' => $after,
+        'expected' => $expect,
+        'mismatch' => $mismatch,
+        'rollback' => $rolledBack,
+    ));
+    return array('ok' => count($mismatch) === 0, 'rolledBack' => $rolledBack, 'mismatch' => $mismatch);
 }
 
 function bg_backup_once()

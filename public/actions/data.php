@@ -5,6 +5,23 @@
    依赖: lib/backup lib/query lib/csv lib/db lib/repo
    注意: 导出走 header+exit，勿改为 bg_json */
 
+/* 恢复类操作的二次确认：有密码校验密码，无密码校验固定确认语句；失败不触碰数据库 */
+function bg_restore_confirm($body)
+{
+    global $APP_PASSWORD;
+    if ($APP_PASSWORD !== '') {
+        $pwd = isset($body['password']) && is_string($body['password']) ? $body['password'] : '';
+        if ($pwd === '' || strlen($pwd) !== strlen($APP_PASSWORD) || !hash_equals($APP_PASSWORD, $pwd)) {
+            bg_fail(403, '密码不正确，未恢复任何数据');
+        }
+        return;
+    }
+    $phrase = isset($body['phrase']) && is_string($body['phrase']) ? trim($body['phrase']) : '';
+    if ($phrase !== '确认恢复数据') {
+        bg_fail(400, '确认语句不正确，未恢复任何数据');
+    }
+}
+
 function act_data_stats()
 {
     bg_json(200, bg_data_stats('sqlite'));
@@ -99,7 +116,27 @@ function act_backup_restore()
         bg_fail(405, '请求方法不支持');
     }
     $body = bg_body();
-    bg_snapshot_restore(isset($body['id']) ? (string)$body['id'] : '');
+    bg_restore_confirm($body);
+    $name = isset($body['id']) ? (string)$body['id'] : '';
+    $src = bg_snapshot_path($name);
+    if ($src === '') {
+        bg_fail(404, '快照不存在，可能已被清理');
+    }
+    /* 恢复前先校验源快照，损坏则拒绝，避免把坏库覆盖到线上 */
+    if (!bg_snapshot_verify($src)) {
+        bg_fail(400, '快照文件损坏，已拒绝恢复');
+    }
+    $meta = bg_snapshot_meta_load();
+    $expect = isset($meta[basename($src)]) ? $meta[basename($src)] : array();
+    $before = bg_snapshot_counts();
+    $pre = bg_snapshot_restore($name);
+    $check = bg_restore_verify($expect, $before, $pre && isset($pre['file']) ? $pre['file'] : '', basename($src));
+    if (!$check['ok']) {
+        if ($check['rolledBack']) {
+            bg_fail(500, '恢复后条数校验不一致，已自动回滚到恢复前状态');
+        }
+        bg_fail(500, '恢复后条数校验不一致，且未能自动回滚，请检查快照文件');
+    }
     bg_json(200, array('ok' => true));
     return;
 }
@@ -287,11 +324,13 @@ function act_restore()
         bg_fail(405, '请求方法不支持');
     }
     $body = bg_body();
+    bg_restore_confirm($body);
     $data = isset($body['data']) && is_array($body['data']) ? $body['data'] : $body;
     if (!isset($data['parts']) || !is_array($data['parts']) || !isset($data['reports']) || !is_array($data['reports'])) {
         bg_fail(400, '备份文件格式不正确');
     }
-    bg_backup_force('pre-restore', '从 JSON 备份恢复前自动备份');
+    $before = bg_snapshot_counts();
+    $pre = bg_backup_force('pre-restore', '从 JSON 备份恢复前自动备份');
     $parts = array();
     foreach ($data['parts'] as $p) {
         if (!is_array($p) || !isset($p['id']) || !isset($p['no'])) {
@@ -319,6 +358,18 @@ function act_restore()
         }
     }
     bg_db_save(array('parts' => $parts, 'reports' => $reports, 'orders' => $orders));
+    $check = bg_restore_verify(
+        array('parts' => count($parts), 'orders' => count($orders), 'reports' => count($reports)),
+        $before,
+        $pre && isset($pre['file']) ? $pre['file'] : '',
+        'json-import'
+    );
+    if (!$check['ok']) {
+        if ($check['rolledBack']) {
+            bg_fail(500, '恢复后条数校验不一致，已自动回滚到恢复前状态');
+        }
+        bg_fail(500, '恢复后条数校验不一致，且未能自动回滚，请检查备份文件');
+    }
     bg_json(200, array('ok' => true, 'parts' => count($parts), 'reports' => count($reports), 'orders' => count($orders)));
     return;
 }
