@@ -73,7 +73,7 @@ public/plugins/my-ocr/
 | `version` | 否 | 展示用，≤20 字，建议语义化版本 |
 | `description` | 否 | ≤200 字 |
 | `author` | 否 | ≤40 字 |
-| `capabilities` | 否 | 能力标签数组：识别引擎用 `report.ocr`；融合类插件再声明 `report.ocr.fusion`，前端会优先把它作为默认识别引擎；日志插件声明 `report.ocr.log`，设置页按钮显示「查看日志」 |
+| `capabilities` | 否 | 能力标签数组：识别引擎用 `report.ocr`；融合类插件再声明 `report.ocr.fusion`，前端会优先把它作为默认识别引擎；日志插件声明 `report.ocr.log`，设置页按钮显示「查看日志」；汇总表识别插件声明 `report.summary.ocr`，供「汇总表核对」调用 |
 | `entry` | 否 | 执行脚本文件名，默认 `handler.php`；必须存在且以 `.php` 结尾 |
 | `check` | 否 | 自检脚本文件名，可选；不存在则设置页不显示「API 链接测试」 |
 | `defaultEnabled` | 否 | 缺省 `true`；设为 `false` 时首次安装默认停用，适合融合、收费或需先配置密钥的插件 |

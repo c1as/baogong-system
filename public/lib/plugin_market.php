@@ -49,7 +49,7 @@ if (!defined('BG_PM_EXTS')) {
 }
 /** 能力标签白名单 */
 if (!defined('BG_PM_CAPS')) {
-    define('BG_PM_CAPS', 'report.ocr,report.ocr.fusion,report.ocr.log');
+    define('BG_PM_CAPS', 'report.ocr,report.ocr.fusion,report.ocr.log,report.summary.ocr');
 }
 
 /* ============================================================ 目录与基础工具 */

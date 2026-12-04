@@ -89,7 +89,7 @@ jobs:
           [ "$(jq -r .version "$PJ")" = "$VER" ] || { echo "plugin.json 的 version 与 tag 不一致"; exit 1; }
           ENTRY=$(jq -r '.entry // "handler.php"' "$PJ")
           [ -f "plugins-src/${ID}/${ENTRY}" ] || { echo "entry 文件不存在: $ENTRY"; exit 1; }
-          BAD=$(jq -r '.capabilities // [] | map(select(. != "report.ocr" and . != "report.ocr.fusion" and . != "report.ocr.log")) | join(",")' "$PJ")
+          BAD=$(jq -r '.capabilities // [] | map(select(. != "report.ocr" and . != "report.ocr.fusion" and . != "report.ocr.log" and . != "report.summary.ocr")) | join(",")' "$PJ")
           [ -z "$BAD" ] || { echo "非法能力标签: $BAD"; exit 1; }
           echo "清单校验通过"
           # 供步骤④生成索引条目时复用原始 plugin.json 路径

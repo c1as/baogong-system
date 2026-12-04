@@ -4,6 +4,8 @@
   "version": "0.1.0",
   "description": "识别计件工资汇总明细表照片，提取每行日期、图号、工序、数量、单价、金额及表尾合计，供汇总表核对使用。",
   "author": "报工系统",
+  "changelog": "首个版本：汇总表照片识别，支持零件库注入、超时重试与表尾合计。",
+  "minSystemVersion": "3.10.0",
   "capabilities": [
     "report.summary.ocr"
   ],
