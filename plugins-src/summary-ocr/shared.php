@@ -68,6 +68,98 @@ function sumocr_bool($cfg, $key, $default = false)
     return ($v === '1' || $v === '1.0' || strtolower($v) === 'true' || strtolower($v) === 'on');
 }
 
+/* ---------- 凭据解析（本插件独立配置 / 复用已配置的识别引擎） ---------- */
+
+/**
+ * 允许复用的识别引擎及其官方域名白名单。
+ * 只纳入 OpenAI 兼容协议（apiKey + endpoint + model）的引擎，顺序即自动复用优先级。
+ */
+function sumocr_reuse_engines()
+{
+    return array(
+        'qwen35-ocr' => array('dashscope.aliyuncs.com', 'dashscope-intl.aliyuncs.com'),
+        'mimo-v26-flash' => array('api.xiaomimimo.com', 'token-plan-cn.xiaomimimo.com'),
+    );
+}
+
+function sumocr_allowed_hosts($source)
+{
+    if ($source === 'self') {
+        return array('dashscope.aliyuncs.com', 'dashscope-intl.aliyuncs.com');
+    }
+    $map = sumocr_reuse_engines();
+    return isset($map[$source]) ? $map[$source] : array();
+}
+
+function sumocr_credentials_error($msg)
+{
+    return array(
+        'apiKey' => '',
+        'endpoint' => '',
+        'model' => '',
+        'source' => '',
+        'pluginName' => '',
+        'error' => $msg,
+    );
+}
+
+/**
+ * 解析实际使用的凭据。
+ * 本插件填写了 apiKey 时优先用本插件配置（兼容旧用户）；
+ * 留空时按优先级复用已启用、已配置的识别引擎的 apiKey / endpoint / model。
+ * 返回 array('apiKey','endpoint','model','source','pluginName','error')，source 为 'self' 或引擎 id。
+ */
+function sumocr_resolve_credentials($cfg)
+{
+    $selfKey = sumocr_cfg($cfg, 'apiKey', '');
+    if ($selfKey !== '') {
+        return array(
+            'apiKey' => $selfKey,
+            'endpoint' => sumocr_cfg($cfg, 'endpoint', SUMOCR_DEFAULT_ENDPOINT),
+            'model' => sumocr_cfg($cfg, 'model', SUMOCR_DEFAULT_MODEL),
+            'source' => 'self',
+            'pluginName' => '',
+            'error' => '',
+        );
+    }
+    if (!function_exists('bg_plugin_all') || !function_exists('bg_plugin_config')) {
+        return sumocr_credentials_error('未填写 API Key，且当前环境无法读取其它识别插件配置，请在本插件填写 API Key');
+    }
+    $all = bg_plugin_all();
+    foreach (sumocr_reuse_engines() as $id => $hosts) {
+        if (!isset($all[$id]) || !is_array($all[$id])) {
+            continue;
+        }
+        $m = $all[$id];
+        if (!in_array('report.ocr', isset($m['capabilities']) ? $m['capabilities'] : array(), true)) {
+            continue;
+        }
+        if (function_exists('bg_plugin_is_enabled') && !bg_plugin_is_enabled($id)) {
+            continue;
+        }
+        $c = bg_plugin_config($m);
+        $key = sumocr_cfg($c, 'apiKey', '');
+        $endpoint = sumocr_cfg($c, 'endpoint', '');
+        $model = sumocr_cfg($c, 'model', '');
+        if ($key === '' || $model === '' || !preg_match('#^https://[^[:space:]]+$#i', $endpoint)) {
+            continue;
+        }
+        $host = strtolower((string)parse_url($endpoint, PHP_URL_HOST));
+        if (!in_array($host, $hosts, true)) {
+            continue;
+        }
+        return array(
+            'apiKey' => $key,
+            'endpoint' => $endpoint,
+            'model' => $model,
+            'source' => $id,
+            'pluginName' => isset($m['name']) ? (string)$m['name'] : $id,
+            'error' => '',
+        );
+    }
+    return sumocr_credentials_error('未填写 API Key，也没有可复用的识别引擎：请先启用并配置 qwen35-ocr 或 mimo-v26-flash，或在本插件填写 API Key');
+}
+
 /* ---------- 出网 ---------- */
 
 function sumocr_ca()

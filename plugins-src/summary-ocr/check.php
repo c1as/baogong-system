@@ -14,24 +14,30 @@ require_once __DIR__ . '/shared.php';
 $ctx = $GLOBALS['BG_PLUGIN_CTX'];
 $cfg = (isset($ctx['config']) && is_array($ctx['config'])) ? $ctx['config'] : array();
 
-$api_key = sumocr_cfg($cfg, 'apiKey', '');
-$endpoint = sumocr_cfg($cfg, 'endpoint', SUMOCR_DEFAULT_ENDPOINT);
-$model = sumocr_cfg($cfg, 'model', SUMOCR_DEFAULT_MODEL);
+$cred = sumocr_resolve_credentials($cfg);
+$api_key = $cred['apiKey'];
+$endpoint = $cred['endpoint'];
+$model = $cred['model'];
 $skip_tls = sumocr_bool($cfg, 'skipTls', false);
 $timeout = max(10, min(40, sumocr_int($cfg, 'timeout', 30, 5, 120)));
 
 $details = array();
-$ok_key = ($api_key !== '');
+$ok_key = $cred['error'] === '' && $api_key !== '';
 $ok_url = (bool)preg_match('#^https://[^[:space:]]+$#i', $endpoint);
 $host = strtolower((string)parse_url($endpoint, PHP_URL_HOST));
-if ($ok_url && !in_array($host, array('dashscope.aliyuncs.com', 'dashscope-intl.aliyuncs.com'), true)) {
+if ($ok_url && !in_array($host, sumocr_allowed_hosts($cred['source']), true)) {
     $ok_url = false;
 }
 
+if ($cred['source'] === 'self') {
+    $source_detail = $api_key !== '' ? '本插件配置，长度 ' . strlen($api_key) . ' 字符' : '未填写，且没有可复用的识别引擎';
+} else {
+    $source_detail = '复用 ' . $cred['source'] . ' 的密钥与模型（' . $model . '）';
+}
 $details[] = array(
-    'label' => 'API Key',
+    'label' => '凭据来源',
     'ok' => $ok_key,
-    'detail' => $ok_key ? '已填写，长度 ' . strlen($api_key) . ' 字符' : '未填写',
+    'detail' => $source_detail,
 );
 $ca = sumocr_ca();
 $details[] = array(
@@ -40,16 +46,19 @@ $details[] = array(
     'detail' => function_exists('curl_init') ? 'curl，CA：' . ($skip_tls ? '已跳过校验' : ($ca !== '' ? '已加载' : '系统默认')) : 'PHP 未启用 curl 扩展',
 );
 
+if (!$ok_key) {
+    return array(
+        'ok' => false,
+        'message' => $cred['error'] !== '' ? $cred['error'] : '请填写本插件 API Key，或先配置可复用的识别引擎',
+        'details' => array_slice($details, 0, 10),
+    );
+}
 if (!$ok_url) {
-    $details[] = array('label' => '接口地址', 'ok' => false, 'detail' => '必须是 https://dashscope.aliyuncs.com：' . sumocr_cut($endpoint, 100));
+    $details[] = array('label' => '接口地址', 'ok' => false, 'detail' => '不在官方域名白名单：' . sumocr_cut($endpoint, 100));
     return array('ok' => false, 'message' => '接口地址格式不正确', 'details' => array_slice($details, 0, 10));
 }
 $details[] = array('label' => '接口地址', 'ok' => true, 'detail' => sumocr_cut($endpoint, 120));
 $details[] = array('label' => '模型', 'ok' => ($model !== ''), 'detail' => $model !== '' ? $model : '未填写');
-
-if (!$ok_key) {
-    return array('ok' => false, 'message' => '请先填写阿里云百炼的 API Key', 'details' => array_slice($details, 0, 10));
-}
 
 $body = array(
     'model' => $model,

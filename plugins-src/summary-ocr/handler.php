@@ -19,19 +19,20 @@ $warnings = array();
 
 /* ---------- 参数检查 ---------- */
 
-$key = sumocr_cfg($cfg, 'apiKey');
-if ($key === '') {
-    throw new RuntimeException('未配置汇总表识别 API Key，请到「识别插件设置」填写');
+$cred = sumocr_resolve_credentials($cfg);
+if ($cred['error'] !== '') {
+    throw new RuntimeException($cred['error']);
 }
-$endpoint = sumocr_cfg($cfg, 'endpoint', SUMOCR_DEFAULT_ENDPOINT);
+$key = $cred['apiKey'];
+$endpoint = $cred['endpoint'];
 if (substr(strtolower($endpoint), 0, 8) !== 'https://') {
     throw new RuntimeException('接口地址必须为 https:// 开头');
 }
 $host = strtolower((string)parse_url($endpoint, PHP_URL_HOST));
-if (!in_array($host, array('dashscope.aliyuncs.com', 'dashscope-intl.aliyuncs.com'), true)) {
-    throw new RuntimeException('接口地址不在官方域名白名单（dashscope.aliyuncs.com）内');
+if (!in_array($host, sumocr_allowed_hosts($cred['source']), true)) {
+    throw new RuntimeException('接口地址不在官方域名白名单内：' . sumocr_str($host, 60));
 }
-$model = sumocr_cfg($cfg, 'model', SUMOCR_DEFAULT_MODEL);
+$model = $cred['model'];
 $maxTokens = sumocr_int($cfg, 'maxTokens', 8192, 256, 131072);
 $timeout = sumocr_int($cfg, 'timeout', 45, 10, 180);
 $retries = sumocr_int($cfg, 'retries', 1, 0, 2);
@@ -261,8 +262,13 @@ foreach ($warnings as $w) {
     }
 }
 
+$engineLabel = '汇总表识别 ' . $model;
+if ($cred['source'] !== 'self') {
+    $engineLabel .= '（复用 ' . $cred['source'] . '）';
+}
+
 return array(
-    'engine' => sumocr_str('汇总表识别 ' . $model, 40),
+    'engine' => sumocr_str($engineLabel, 40),
     'confidence' => max(0, min(1, $confidence)),
     'rows' => $rows,
     'total' => $total,
