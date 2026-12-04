@@ -142,7 +142,8 @@ function viewStats() {
   setHead(
     '报工统计',
     '',
-    `<button class="btn btn-ghost" data-action="stats-export">${icon('download', 16)}导出 CSV</button>`
+    `<a class="btn btn-ghost" href="#/reconcile">${icon('clipboard', 16)}汇总表核对</a>
+     <button class="btn btn-ghost" data-action="stats-export">${icon('download', 16)}导出 CSV</button>`
   );
 
   statRange = resolveRange(statRange);

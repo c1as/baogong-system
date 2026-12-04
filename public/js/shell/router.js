@@ -18,6 +18,7 @@ function route() {
   if (key === 'parts' && seg[1] === 'new') navKey = 'part-new';
   if (key === 'reports' && seg[1] === 'new') navKey = 'report-new';
   if (key === 'orders' && seg[1] === 'new') navKey = 'order-new';
+  if (key === 'reconcile') navKey = 'stats';
   if (seg[2] === 'edit') navKey = key;
 
   $$('[data-nav]').forEach((n) => n.classList.toggle('active', n.dataset.nav === navKey));
@@ -36,6 +37,9 @@ function route() {
   if (key === 'reports' && seg[2] === 'edit') return viewReportForm(seg[1], null, params.get('order'));
 
   if (key === 'stats') return viewStats();
+  if (key === 'reconcile' && seg.length === 1) return viewReconcileList();
+  if (key === 'reconcile' && seg[1] === 'new') return viewReconcileNew();
+  if (key === 'reconcile' && seg.length === 2) return viewReconcileDetail(seg[1], params);
   if (key === 'data') return viewDataStats();
   if (key === 'settings') return viewSettings();
   if (key === 'market') return viewMarket();

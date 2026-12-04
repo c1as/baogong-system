@@ -7,7 +7,7 @@
 
 /* ==================================================================== 图片处理 */
 
-async function compressImage(file) {
+async function compressImage(file, max = 1100) {
   if (!file.type.startsWith('image/')) throw new Error('请选择图片文件');
   const url = URL.createObjectURL(file);
   try {
@@ -17,7 +17,6 @@ async function compressImage(file) {
       im.onerror = () => reject(new Error('图片读取失败，请换一张试试'));
       im.src = url;
     });
-    const max = 1100;
     const scale = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
     const w = Math.max(1, Math.round(img.naturalWidth * scale));
     const h = Math.max(1, Math.round(img.naturalHeight * scale));

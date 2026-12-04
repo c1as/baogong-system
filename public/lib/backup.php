@@ -366,6 +366,11 @@ function bg_data_clear()
         $reviews = 1;
     }
     bg_clear_dir_files($DATA_DIR . '/review-archive');
+    /* 汇总表核对批次与原图记录随业务数据一起清除 */
+    bg_clear_dir_files($DATA_DIR . '/reconcile/batches');
+    bg_clear_dir_files($DATA_DIR . '/reconcile');
+    @rmdir($DATA_DIR . '/reconcile/batches');
+    @rmdir($DATA_DIR . '/reconcile');
     $BG_SNAP = null;
     return array(
         'cleared' => $counts,

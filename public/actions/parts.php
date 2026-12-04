@@ -236,18 +236,96 @@ function act_part_update()
     if ($oldName !== (string)$part['name'] || (isset($existing['no']) ? $existing['no'] : '') !== $part['no']) {
         $part['drawings'] = bg_drawings_rename($part['drawings'], $part);
     }
+    /* 找出本次真正改了价格的工序（按工序名匹配），保存后同步到本月报工明细 */
+    $oldPrices = array();
+    foreach (isset($existing['processes']) ? $existing['processes'] : array() as $op) {
+        $name = isset($op['name']) ? (string)$op['name'] : '';
+        if ($name !== '') {
+            $oldPrices[$name] = isset($op['price']) ? (float)$op['price'] : 0;
+        }
+    }
+    $priceChanges = array();
+    foreach ($part['processes'] as $np) {
+        $name = isset($np['name']) ? (string)$np['name'] : '';
+        if ($name === '' || !array_key_exists($name, $oldPrices)) {
+            continue;
+        }
+        $oldPrice = $oldPrices[$name];
+        $newPrice = isset($np['price']) ? (float)$np['price'] : 0;
+        if (abs($newPrice - $oldPrice) >= 0.005) {
+            $priceChanges[$name] = array('old' => $oldPrice, 'new' => $newPrice);
+        }
+    }
+    /* 历史月份隔离：只同步当前自然月（服务器时区 Asia/Shanghai），上月及更早不动 */
+    $monthFrom = date('Y-m-01');
+    $monthTo = date('Y-m-t');
+    $synced = 0;
+    $pdo->beginTransaction();
     try {
         $rows = bg_part_update($pdo, $part, $existing['updatedAt']);
         if ($rows < 1) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
             bg_fail(409, '该零件已被他人修改，请刷新后重试');
         }
+        foreach ($priceChanges as $name => $chg) {
+            $synced += bg_report_items_sync_price($pdo, $part['id'], $name, $chg['old'], $chg['new'], $monthFrom, $monthTo);
+        }
+        $pdo->commit();
     } catch (Throwable $e) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
         if (bg_unique_error($e)) {
             bg_fail(400, '零件图号「' . $part['no'] . '」已存在');
         }
         throw $e;
     }
-    bg_json(200, array('part' => $part));
+    bg_json(200, array(
+        'part' => $part,
+        'priceSync' => array('month' => substr($monthFrom, 0, 7), 'items' => $synced),
+    ));
+    return;
+}
+
+/* 手动补同步：把本月该零件所有报工明细的单价改为当前工序单价（上月及更早不变） */
+function act_part_sync_price()
+{
+    global $method;
+    if ($method !== 'POST') {
+        bg_fail(405, '请求方法不支持');
+    }
+    $id = isset($_GET['id']) && is_string($_GET['id']) ? $_GET['id'] : '';
+    $pdo = bg_pdo();
+    $part = bg_part_by_id($pdo, $id);
+    if (!$part) {
+        bg_fail(404, '零件不存在');
+    }
+    $from = date('Y-m-01');
+    $to = date('Y-m-t');
+    $synced = 0;
+    $pdo->beginTransaction();
+    try {
+        foreach ($part['processes'] as $p) {
+            $name = isset($p['name']) ? (string)$p['name'] : '';
+            if ($name === '') {
+                continue;
+            }
+            $price = isset($p['price']) ? (float)$p['price'] : 0;
+            $synced += bg_report_items_sync_price($pdo, $part['id'], $name, null, $price, $from, $to);
+        }
+        $pdo->commit();
+    } catch (Throwable $e) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        throw $e;
+    }
+    bg_json(200, array(
+        'ok' => true,
+        'priceSync' => array('month' => substr($from, 0, 7), 'items' => $synced),
+    ));
     return;
 }
 

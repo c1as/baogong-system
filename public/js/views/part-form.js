@@ -27,7 +27,7 @@ async function viewPartForm(id) {
 
   setHead(
     part ? '编辑零件' : '新增零件',
-    part ? '修改不会影响已经保存的报工记录' : '只有零件图号是必填的，其他都可以后补',
+    part ? '改工序单价会同步本月已报工记录，上月及更早不受影响' : '只有零件图号是必填的，其他都可以后补',
     `<a class="btn btn-ghost" href="#/parts">${icon('back', 16)}返回列表</a>`
   );
 
@@ -83,6 +83,7 @@ async function viewPartForm(id) {
 
       <div class="form-actions">
         <a class="btn btn-ghost" href="#/parts">取消</a>
+        ${part ? `<button type="button" class="btn btn-ghost" id="syncPrice">${icon('refresh', 16)}同步本月单价</button>` : ''}
         <button class="btn btn-primary" type="submit" id="partSave">保存零件</button>
       </div>
     </form>`;
@@ -255,6 +256,32 @@ async function viewPartForm(id) {
   });
   renderDrawings();
 
+  /* 手动补同步：按已保存的工序单价，刷新本月已有报工明细 */
+  const syncBtn = $('#syncPrice');
+  if (syncBtn) {
+    syncBtn.addEventListener('click', async () => {
+      const ok = await confirmDialog({
+        title: '同步本月报工单价？',
+        message:
+          '将按当前已保存的工序单价，更新本月该零件的全部报工明细并重算金额；上月及更早的记录不变，本月手工改过的单价也会被覆盖。',
+        okText: '同步本月',
+        danger: true,
+      });
+      if (!ok) return;
+      syncBtn.disabled = true;
+      try {
+        const res = await api('POST', 'api.php?action=part.sync_price&id=' + encodeURIComponent(part.id));
+        const n = res && res.priceSync ? Number(res.priceSync.items) || 0 : 0;
+        toast(n ? `已同步本月 ${n} 条报工单价` : '本月报工单价已是最新，无需同步', 'ok');
+        await refreshState();
+      } catch (err) {
+        if (err.status !== 401) toast(err.message, 'err');
+      } finally {
+        if (syncBtn.isConnected) syncBtn.disabled = false;
+      }
+    });
+  }
+
   $('#partForm').addEventListener('submit', async (e) => {
     e.preventDefault();
     const no = $('#fNo').value.trim();
@@ -279,9 +306,15 @@ async function viewPartForm(id) {
     btn.disabled = true;
     btn.textContent = '保存中…';
     try {
-      if (part) await api('POST', 'api.php?action=part.update&id=' + encodeURIComponent(part.id), payload);
-      else await api('POST', 'api.php?action=part.create', payload);
-      toast(part ? '零件已更新' : '零件已添加', 'ok');
+      const res = part
+        ? await api('POST', 'api.php?action=part.update&id=' + encodeURIComponent(part.id), payload)
+        : await api('POST', 'api.php?action=part.create', payload);
+      const synced = res && res.priceSync ? Number(res.priceSync.items) || 0 : 0;
+      if (synced > 0) {
+        toast(`零件已更新，已同步本月 ${synced} 条报工单价`, 'ok');
+      } else {
+        toast(part ? '零件已更新' : '零件已添加', 'ok');
+      }
       await refreshState();
       location.hash = '#/parts';
     } catch (err) {

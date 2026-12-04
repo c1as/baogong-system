@@ -543,6 +543,51 @@ function bg_report_items_replace($pdo, $reportId, $items)
     }
 }
 
+/* 同步指定月份内、某一工序的报工单价，并按数量重算金额。
+   $oldPrice 传入旧单价时只改仍是旧价的明细（改价时自动同步，手工改过价的不覆盖）；
+   传 null 时不限旧价（手动补同步本月全部明细）。
+   同时更新报告头 updated_at，避免改价前打开的编辑页用旧数据把新价覆盖回去。
+   调用前必须已 beginTransaction()。返回受影响的明细条数。 */
+function bg_report_items_sync_price($pdo, $partId, $process, $oldPrice, $newPrice, $from, $to)
+{
+    $partId = (string)$partId;
+    $process = (string)$process;
+    if ($partId === '' || $process === '') {
+        return 0;
+    }
+    $priceCond = $oldPrice === null ? 'ABS(price - ?) >= 0.005' : 'ABS(price - ?) < 0.005';
+    $priceArg = $oldPrice === null ? (float)$newPrice : (float)$oldPrice;
+    $find = $pdo->prepare(
+        'SELECT DISTINCT report_id FROM report_items'
+        . ' WHERE part_id = ? AND process = ? AND ' . $priceCond
+        . ' AND report_id IN (SELECT id FROM reports WHERE date >= ? AND date <= ?)'
+    );
+    $find->execute(array($partId, $process, $priceArg, (string)$from, (string)$to));
+    $ids = $find->fetchAll(PDO::FETCH_COLUMN);
+    if (!count($ids)) {
+        return 0;
+    }
+    $ph = implode(',', array_fill(0, count($ids), '?'));
+    $params = array((float)$newPrice, (float)$newPrice, $partId, $process, $priceArg);
+    foreach ($ids as $id) {
+        $params[] = $id;
+    }
+    $upd = $pdo->prepare(
+        'UPDATE report_items SET price = ?, amount = ROUND(qty * ?, 2)'
+        . ' WHERE part_id = ? AND process = ? AND ' . $priceCond
+        . ' AND report_id IN (' . $ph . ')'
+    );
+    $upd->execute($params);
+    $n = $upd->rowCount();
+    $headParams = array(gmdate('Y-m-d\TH:i:s\Z'));
+    foreach ($ids as $id) {
+        $headParams[] = $id;
+    }
+    $head = $pdo->prepare('UPDATE reports SET updated_at = ? WHERE id IN (' . $ph . ')');
+    $head->execute($headParams);
+    return $n;
+}
+
 function bg_report_insert($pdo, $report)
 {
     $stmt = $pdo->prepare(

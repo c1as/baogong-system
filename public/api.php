@@ -18,7 +18,7 @@ $BG_THROW = false;
 if (!function_exists('bg_app_version')) {
     function bg_app_version()
     {
-        return '3.9.0';
+        return '3.10.0';
     }
 }
 
@@ -36,6 +36,8 @@ require_once __DIR__ . '/lib/log.php';
 require_once __DIR__ . '/lib/query.php';
 require_once __DIR__ . '/lib/match.php';
 require_once __DIR__ . '/lib/plugin_market.php';
+require_once __DIR__ . '/lib/reconcile.php';
+require_once __DIR__ . '/lib/reconcile_ocr.php';
 
 $BG_CFG = bg_load_env($BG_ROOT . '/app.env');
 $APP_PASSWORD = isset($BG_CFG['APP_PASSWORD']) ? $BG_CFG['APP_PASSWORD'] : '';
@@ -98,6 +100,7 @@ $ACTIONS = array(
     'parts.match' => array('parts', 'parts_match'),
     'part.create' => array('parts', 'part_create'),
     'part.update' => array('parts', 'part_update'),
+    'part.sync_price' => array('parts', 'part_sync_price'),
     'part.delete' => array('parts', 'part_delete'),
     'part.drawing.remove' => array('parts', 'part_drawing_remove'),
     'part.stock' => array('parts', 'part_stock'),
@@ -117,6 +120,13 @@ $ACTIONS = array(
     'report.delete' => array('reports', 'report_delete'),
     'stats.list' => array('stats', 'stats_list'),
     'stats.overview' => array('stats', 'stats_overview'),
+    'reconcile.workers' => array('reconcile', 'reconcile_workers'),
+    'reconcile.list' => array('reconcile', 'reconcile_list'),
+    'reconcile.get' => array('reconcile', 'reconcile_get'),
+    'reconcile.save' => array('reconcile', 'reconcile_save'),
+    'reconcile.compare' => array('reconcile', 'reconcile_compare'),
+    'reconcile.delete' => array('reconcile', 'reconcile_delete'),
+    'reconcile.ocr' => array('reconcile', 'reconcile_ocr'),
     'data.stats' => array('data', 'data_stats'),
     'data.clear' => array('data', 'data_clear'),
     'backup.list' => array('data', 'backup_list'),

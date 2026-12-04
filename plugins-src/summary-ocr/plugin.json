@@ -1,0 +1,95 @@
+{
+  "id": "summary-ocr",
+  "name": "汇总表识别",
+  "version": "0.1.0",
+  "description": "识别计件工资汇总明细表照片，提取每行日期、图号、工序、数量、单价、金额及表尾合计，供汇总表核对使用。",
+  "author": "报工系统",
+  "capabilities": [
+    "report.summary.ocr"
+  ],
+  "entry": "handler.php",
+  "check": "check.php",
+  "settings": [
+    {
+      "key": "apiKey",
+      "label": "API Key",
+      "type": "password",
+      "placeholder": "sk- 开头",
+      "hint": "阿里云百炼控制台获取；仅存服务器 data/plugins.json，不回显"
+    },
+    {
+      "key": "endpoint",
+      "label": "接口地址",
+      "type": "text",
+      "default": "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions",
+      "placeholder": "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions",
+      "hint": "仅允许 dashscope.aliyuncs.com 官方域名"
+    },
+    {
+      "key": "model",
+      "label": "模型名",
+      "type": "text",
+      "default": "qwen3.5-ocr",
+      "placeholder": "qwen3.5-ocr",
+      "hint": "需支持图像输入与长文本输出"
+    },
+    {
+      "key": "maxTokens",
+      "label": "最大输出 Token",
+      "type": "number",
+      "default": "8192",
+      "min": 256,
+      "max": 131072,
+      "step": 256,
+      "placeholder": "8192",
+      "hint": "明细行较多时调大，避免输出被截断"
+    },
+    {
+      "key": "timeout",
+      "label": "超时(秒)",
+      "type": "number",
+      "default": "45",
+      "min": 10,
+      "max": 180,
+      "step": 5,
+      "placeholder": "45"
+    },
+    {
+      "key": "retries",
+      "label": "自动重试次数",
+      "type": "number",
+      "default": "1",
+      "min": 0,
+      "max": 2,
+      "step": 1,
+      "placeholder": "1",
+      "hint": "超时、断连、429、5xx 时退避重试"
+    },
+    {
+      "key": "catalogLimit",
+      "label": "零件库注入条数",
+      "type": "number",
+      "default": "200",
+      "min": 0,
+      "max": 500,
+      "step": 10,
+      "placeholder": "200",
+      "hint": "0 表示不注入零件库"
+    },
+    {
+      "key": "prompt",
+      "label": "识别指令",
+      "type": "textarea",
+      "rows": 12,
+      "default": "你是工厂车间的「计件工资汇总表」识别引擎，请识别图片中的汇总明细表，只输出一个 JSON 对象，不要解释、不要 markdown 代码块。\n\n输出结构：\n{\"rows\":[{\"date\":\"YYYY-MM-DD\",\"partNo\":\"图号\",\"process\":\"工序\",\"qty\":20,\"price\":2.4,\"amount\":170.4}],\"total\":{\"qty\":4968,\"amount\":10803.57},\"confidence\":0.9}\n\n识别规则：\n1. rows：逐行识别明细；表头、合计、小计、签名、页码、空行都不算明细，最多 200 行。\n2. date：取该行左侧的报工日期，必须补全为 YYYY-MM-DD；只写月日时按当前年份补全；识别不到留空字符串。\n3. partNo：图号原文，优先采用下方「零件库」中完全一致的写法；零件库里没有的照原文填写，不得改写或编造。\n4. process：工序名称原文，可保留括号编号，如「铣加工(1)」；识别不到留空。\n5. qty / price / amount：纯数字，不要带单位；看不清或无法确认填 null，不要猜。\n6. 图片最下方如有「合计 / 汇总」行，把数量和金额填入 total；没有则 total 填 {\"qty\":null,\"amount\":null}。\n7. 模糊、遮挡、无法辨认的字符用英文问号 ? 代替；宁可留空也不要编造不存在的行。\n8. confidence：0~1 之间，表示整张表识别的把握程度。\n\n当前日期：{TODAY}\n零件库（图号 | 零件名称 | 工序）：\n{CATALOG}",
+      "hint": "可改；{TODAY} 替换为当天日期，{CATALOG} 替换为零件库，JSON 字段名不要改"
+    },
+    {
+      "key": "skipTls",
+      "label": "跳过证书校验",
+      "type": "checkbox",
+      "default": "",
+      "hint": "仅本机自签代理调试用，生产环境请勿勾选"
+    }
+  ]
+}
