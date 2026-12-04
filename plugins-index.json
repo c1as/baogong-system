@@ -1,6 +1,6 @@
 {
   "schema": "baogong-plugin-index/1",
-  "generatedAt": "2026-12-04T14:28:10Z",
+  "generatedAt": "2026-12-04T14:54:34Z",
   "source": {
     "repo": "c1as/baogong-system",
     "branch": "plugin",
@@ -799,7 +799,7 @@
     },
     {
       "name": "汇总表识别",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "description": "识别计件工资汇总明细表照片，提取每行日期、图号、工序、数量、单价、金额及表尾合计，供汇总表核对使用。",
       "author": "报工系统",
       "capabilities": [
@@ -812,8 +812,8 @@
           "key": "apiKey",
           "label": "API Key",
           "type": "password",
-          "placeholder": "sk- 开头",
-          "hint": "阿里云百炼控制台获取；仅存服务器 data/plugins.json，不回显"
+          "placeholder": "sk- 开头；留空则自动复用已配置的识别引擎",
+          "hint": "留空时自动复用已启用的 qwen35-ocr / mimo-v26-flash 的密钥与模型，无需重复填写"
         },
         {
           "key": "endpoint",
@@ -821,7 +821,7 @@
           "type": "text",
           "default": "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions",
           "placeholder": "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions",
-          "hint": "仅允许 dashscope.aliyuncs.com 官方域名"
+          "hint": "仅填写了本插件 API Key 时生效；留空 Key 时使用被复用引擎的接口地址"
         },
         {
           "key": "model",
@@ -829,7 +829,7 @@
           "type": "text",
           "default": "qwen3.5-ocr",
           "placeholder": "qwen3.5-ocr",
-          "hint": "需支持图像输入与长文本输出"
+          "hint": "仅填写了本插件 API Key 时生效；留空 Key 时使用被复用引擎的模型"
         },
         {
           "key": "maxTokens",
@@ -890,16 +890,16 @@
           "hint": "仅本机自签代理调试用，生产环境请勿勾选"
         }
       ],
-      "changelog": "首个版本：汇总表照片识别，支持零件库注入、超时重试与表尾合计。",
+      "changelog": "0.2.0：API Key 可留空，自动复用已配置的 qwen35-ocr / mimo-v26-flash 密钥与模型；0.1.0：首个版本，汇总表照片识别，支持零件库注入、超时重试与表尾合计。",
       "minSystemVersion": "3.10.0",
       "id": "summary-ocr",
-      "tag": "plugin-summary-ocr-v0.1.0",
-      "releasedAt": "2026-12-04T14:28:10Z",
+      "tag": "plugin-summary-ocr-v0.2.0",
+      "releasedAt": "2026-12-04T14:54:34Z",
       "package": {
-        "name": "plugin-summary-ocr-v0.1.0.zip",
-        "url": "https://api.github.com/repos/c1as/baogong-system/releases/assets/832513764",
-        "sha256": "7e815c6593d9ac104276435a6a4e1a43ead355347cfe6671906878350e4d03f6",
-        "size": 11531
+        "name": "plugin-summary-ocr-v0.2.0.zip",
+        "url": "https://api.github.com/repos/c1as/baogong-system/releases/assets/832617458",
+        "sha256": "79d2ead65d472b218b9cb6e1ccdcc69ae410effd70a3601da6fda4ef5d3a8e42",
+        "size": 12632
       }
     }
   ]
