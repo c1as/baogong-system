@@ -15,11 +15,13 @@ function snapTime(s) {
 function snapItemHtml(s) {
   const reason = SNAP_REASON[s.reason] || '手动';
   const bits = [`零件 ${fmtQty(s.parts || 0)}`, `订单 ${fmtQty(s.orders || 0)}`, `报工单 ${fmtQty(s.reports || 0)}`];
+  if (s.format === 'incremental' && s.actualBytes != null) bits.push(`实际占用 ${fmtBytes(s.actualBytes)}`);
   return `<div class="snap-item" data-file="${esc(s.file)}">
       <div class="snap-main">
         <div class="snap-title">
           <b>${esc(snapTime(s.createdAt))}</b>
           <span class="snap-badge ${s.reason === 'auto' ? 'auto' : String(s.reason || '').indexOf('pre-') === 0 ? 'pre' : ''}">${esc(reason)}</span>
+          ${s.format === 'incremental' ? '<span class="snap-badge">增量</span>' : ''}
           <span class="snap-size">${fmtBytes(s.bytes)}</span>
         </div>
         <div class="snap-sub">${esc(bits.join(' · '))}${s.note ? ' · ' + esc(s.note) : ''}</div>
@@ -45,9 +47,9 @@ async function loadSnapshots(box) {
     } else if (st.lastAutoAt) {
       autoText = ` · 最近自动备份 ${snapTime(st.lastAutoAt)}`;
     }
-    meta.textContent = `${fmtQty(items.length)} 份 · ${fmtBytes(data.totalBytes || 0)} · 自动快照保留 ${fmtQty(
-      data.autoKeep || 20
-    )} 份${autoText}`;
+    meta.textContent = `${fmtQty(items.length)} 份 · 去重后占用 ${fmtBytes(
+      data.actualBytes || data.totalBytes || 0
+    )} · 自动快照保留 ${fmtQty(data.autoKeep || 20)} 份${autoText}`;
     list.innerHTML = items.length
       ? items.map(snapItemHtml).join('')
       : `<div class="snap-empty">还没有快照，点上方按钮创建第一份。</div>`;
@@ -60,7 +62,7 @@ async function loadSnapshots(box) {
 function openBackup() {
   const { root, close } = openModal(`
     <h3>数据备份</h3>
-    <p>快照会整份保存当前数据库，可随时恢复到当时的状态；每次恢复前还会自动再存一份。</p>
+    <p>快照按块去重存储（自动压缩），每份仍可单独恢复；每次恢复前还会自动再存一份。</p>
     <div class="snap-create">
       <input class="input" id="snapNote" maxlength="100" placeholder="快照备注（可选，如：月末结账）">
       <button type="button" class="btn btn-primary" id="snapCreate">${icon('plus', 15)}创建快照</button>

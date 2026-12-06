@@ -18,7 +18,7 @@ $BG_THROW = false;
 if (!function_exists('bg_app_version')) {
     function bg_app_version()
     {
-        return '3.10.0';
+        return '3.11.0';
     }
 }
 
@@ -27,6 +27,7 @@ require_once __DIR__ . '/lib/config.php';
 require_once __DIR__ . '/lib/db.php';
 require_once __DIR__ . '/lib/repo.php';
 require_once __DIR__ . '/lib/backup.php';
+require_once __DIR__ . '/lib/snapshot.php';
 require_once __DIR__ . '/lib/auth.php';
 require_once __DIR__ . '/lib/image.php';
 require_once __DIR__ . '/lib/validate.php';

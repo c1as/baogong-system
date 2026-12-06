@@ -9,7 +9,7 @@
 - 先读 `docs/模块索引.md` 再定位，避免整文件通读
 
 ## 已知例外
-- `public/js/views/report-form.js` 861 行：其中 `viewReportForm` 是单个 784 行大函数，不重构内部无法降到 700 行以下，暂作为唯一超限文件
+- `public/js/views/report-form.js` 1041 行：其中 `viewReportForm` 是单个约 919 行大函数（第 55–973 行），不重构内部无法降到 700 行以下，暂作为唯一超限文件
 
 ## 改代码前
 1. 单文件 ≤700 行；新代码按 `core/features/views`（前端）、`lib/actions`（后端）分层
@@ -17,6 +17,7 @@
 3. 拆分阶段：一次只动一层功能域，改完即跑回归
 
 ## 发布
+- 唯一维护的远端是 GitHub `origin`（`https://github.com/c1as/baogong-system.git`）；GitLab / 极狐镜像不再维护，`.gitlab-ci.yml` 仅作历史参考，发布与插件市场均以 GitHub Actions 为准
 - 一键发布工具：`.\tools\release.ps1 -Check` 演练（不写文件）；直接运行 `.\tools\release.ps1` 会自动升版本、更新版本日志/README/交接文档、语法检查、本地归档、提交、打 `web-v*` 标签、推送并等待 Actions 完成（加 `-NoPush` 只本地发布）
 - 变更要点缺省取上一个 `web-v*` 标签以来的提交标题，也可用 `-Summary` / `-Changes` 指定
 

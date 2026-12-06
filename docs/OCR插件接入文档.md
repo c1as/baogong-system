@@ -1,8 +1,8 @@
 # OCR 识别插件 · 开发与接入文档
 
-> 适用版本：v2.6（2026-11-22）
-> 相关代码：`public/api.php`（插件调度）、`public/lib/net.php`（自检与出网）、`public/plugins/`（插件目录）
-> 参考实现：`plugins-src/mock-ocr/`（最小示例）、`plugins-src/baidu-ocr/`（百度通用 OCR，含超时重试）、`plugins-src/qwen35-ocr/`（千问多模态，含文本兜底解析）、`plugins-src/mimo-v26-flash/`（小米 MiMo 视觉模型，含零件库注入与重试）、`plugins-src/tencent-vision/`（腾讯云 OCR + 混元 Hy4 双引擎）、`plugins/ocr-ensemble/`（多路融合）、`plugins/ocr-log/`（识别日志）。非内置插件源码统一放仓库根 `plugins-src/<id>/`，以插件包形式从市场分发，不进主程序热更包。
+> 适用版本：v3.10（2026-12-04）
+> 相关代码：`public/api.php`（插件调度）、`public/lib/net.php`（自检与出网）、`public/lib/reconcile_ocr.php`（汇总表识别调度）、`public/plugins/`（内置插件目录）
+> 参考实现：`plugins-src/mock-ocr/`（最小示例）、`plugins-src/baidu-ocr/`（百度通用 OCR，含超时重试）、`plugins-src/qwen35-ocr/`（千问多模态，含文本兜底解析）、`plugins-src/mimo-v26-flash/`（小米 MiMo 视觉模型，含零件库注入与重试）、`plugins-src/tencent-vision/`（腾讯云 OCR + 混元 Hy4 双引擎）、`plugins-src/summary-ocr/`（汇总表识别，供「汇总表核对」）、`plugins/ocr-ensemble/`（多路融合）、`plugins/ocr-log/`（识别日志）。非内置插件源码统一放仓库根 `plugins-src/<id>/`，以插件包形式从市场分发，不进主程序热更包。
 
 ---
 
@@ -199,6 +199,30 @@ function bg_plugin_run(array $ctx) {
 - 建议设置项：`level`（`full` / `basic`）、`keepDays`（保留天数，默认 14）、`logMatch`（是否记录零件匹配候选）。
 - 关闭（停用）该插件即完全停止写日志；`handler.php` 保留最小实现即可。
 - 参考 `plugins/ocr-log/`。
+
+### 4.8 汇总表识别插件（`report.summary.ocr`）
+
+声明 `report.summary.ocr` 的插件只供「汇总表核对」的 `reconcile.ocr` 接口调用，不参与 `plugin.invoke` 的普通报工识别。主程序在 `public/lib/reconcile_ocr.php` 里按能力标签选中已启用的插件并归一化结果。
+
+返回结构以 `rows` / `total` 为主（也兼容 `fields.items`）：
+
+```php
+return array(
+    'engine' => '汇总表识别 qwen3.5-ocr',
+    'confidence' => 0.9,
+    'rows' => array(
+        array('date' => '2026-11-20', 'partNo' => 'TD90523R301', 'process' => '铣', 'qty' => 20, 'price' => 2.4, 'amount' => 48),
+    ),
+    'total' => array('qty' => 4968, 'amount' => 10803.57),
+    'warnings' => array(),
+    'raw' => '逐行原文摘要',
+);
+```
+
+- `rows` 每行至少包含 `date` / `partNo` / `process` / `qty` / `price` / `amount`；`qty` 为空按 0 处理，`price` / `amount` 无法确认时为 `null`。
+- `total` 为表尾合计，取不到时两字段为 `null`。
+- 归一化后 `rows` 最多 500 行，`warnings` 最多 5 条，`raw` 最多 4000 字。
+- 参考 `plugins-src/summary-ocr/`；其 API Key 留空时可复用已配置的 `qwen35-ocr` / `mimo-v26-flash` 密钥与模型。
 
 ---
 

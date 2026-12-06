@@ -2,7 +2,7 @@
 /* 模块: actions/data
    Action: data.stats data.clear backup.list backup.create backup.restore backup.delete backup.download export.parts export.stats export.csv export.json restore
    职责: 数据量统计、快照备份/恢复/下载、CSV/JSON 导出与导入
-   依赖: lib/backup lib/query lib/csv lib/db lib/repo
+   依赖: lib/backup lib/snapshot lib/query lib/csv lib/db lib/repo
    注意: 导出走 header+exit，勿改为 bg_json */
 
 function act_data_stats()
@@ -47,30 +47,15 @@ function act_data_clear()
 
 function act_backup_list()
 {
-    global $BACKUP_DIR;
     bg_snapshot_prune();
-    $meta = bg_snapshot_meta_load();
-    $items = array();
-    foreach ($meta as $name => $m) {
-        $path = $BACKUP_DIR . '/' . $name;
-        if (!is_file($path)) {
-            continue;
-        }
-        $m['file'] = $name;
-        $m['bytes'] = (int)@filesize($path);
-        $items[] = $m;
-    }
-    usort($items, function ($a, $b) {
-        return strcmp((string)$b['createdAt'], (string)$a['createdAt']);
-    });
+    $res = bg_snapshot_items();
     bg_json(200, array(
-        'snapshots' => $items,
+        'snapshots' => $res['items'],
         'status' => bg_backup_status_load(),
         'autoKeep' => 20,
         'manualKeep' => 60,
-        'totalBytes' => array_sum(array_map(function ($x) {
-            return (int)$x['bytes'];
-        }, $items)),
+        'totalBytes' => $res['totalBytes'],
+        'actualBytes' => $res['totalBytes'],
     ));
     return;
 }
@@ -99,7 +84,11 @@ function act_backup_restore()
         bg_fail(405, '请求方法不支持');
     }
     $body = bg_body();
-    bg_snapshot_restore(isset($body['id']) ? (string)$body['id'] : '');
+    $name = isset($body['id']) ? (string)$body['id'] : '';
+    if (bg_snapshot_resolve($name) === null) {
+        bg_fail(404, '快照不存在');
+    }
+    bg_snapshot_restore($name);
     bg_json(200, array('ok' => true));
     return;
 }
@@ -112,17 +101,11 @@ function act_backup_delete()
     }
     $body = bg_body();
     $name = isset($body['id']) ? (string)$body['id'] : '';
-    $path = bg_snapshot_path($name);
-    if ($path === '') {
+    if (bg_snapshot_resolve($name) === null) {
         bg_fail(404, '快照不存在');
     }
-    if (!@unlink($path)) {
+    if (!bg_snapshot_delete($name)) {
         bg_fail(500, '删除失败，请检查 data/snapshots 目录权限');
-    }
-    $meta = bg_snapshot_meta_load();
-    if (isset($meta[$name])) {
-        unset($meta[$name]);
-        bg_snapshot_meta_save($meta);
     }
     bg_json(200, array('ok' => true));
     return;
@@ -131,16 +114,11 @@ function act_backup_delete()
 function act_backup_download()
 {
     $name = isset($_GET['id']) ? (string)$_GET['id'] : '';
-    $path = bg_snapshot_path($name);
-    if ($path === '') {
-        bg_fail(404, '快照不存在');
+    try {
+        bg_snapshot_output($name);
+    } catch (Throwable $e) {
+        bg_fail(404, $e->getMessage());
     }
-    header('Content-Type: application/octet-stream');
-    header('Content-Disposition: attachment; filename="' . $name . '"');
-    header('Content-Length: ' . (string)filesize($path));
-    header('Cache-Control: no-store');
-    readfile($path);
-    exit;
 }
 
 function act_export_parts()
