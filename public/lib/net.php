@@ -2,6 +2,11 @@
 /**
  * 插件自检与网络连通性检测
  *
+ * 模块: lib/net
+ * 职责: 服务器端 HTTP 请求、外网 HTTPS 地址安全校验、插件自检与联网连通性检测
+ * 依赖: lib/plugin
+ * 注意: bg_url_https_public 只放行解析后全为公网 IP 的 https，避免外部请求被用作内网探测
+ *
  * 由 api.php 引入：
  *   - bg_http()         服务器端 HTTP 请求
  *   - bg_plugin_check() 加载插件的 check.php（API 链接测试）

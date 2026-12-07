@@ -142,6 +142,14 @@ function act_report_create()
             'reports' => $conflict ? array($conflict) : array(),
         );
         $report = bg_normalize_report($in, null, $db);
+        /* 整单查重：日期、报工人、车间、备注和明细完全相同的单子直接拦截，避免重复报工 */
+        $duplicate = bg_report_find_duplicate($pdo, $report);
+        if ($duplicate) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            bg_fail(409, '已存在内容完全相同的报工单「' . $duplicate['no'] . '」，请勿重复提交');
+        }
         foreach ($report['items'] as $ii => $item) {
             if ($item['orderId'] === '') {
                 /* 同零件 + 同工序已有未报满的订单时直接并入，避免重复建单 */
@@ -241,6 +249,14 @@ function act_report_update()
             }
         }
         $report = bg_normalize_report($in, $existing, $db);
+        /* 整单查重：编辑后若与其他单子内容完全相同，同样拦截（排除自身） */
+        $duplicate = bg_report_find_duplicate($pdo, $report, $existing['id']);
+        if ($duplicate) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            bg_fail(409, '已存在内容完全相同的报工单「' . $duplicate['no'] . '」，请勿重复提交');
+        }
         foreach ($report['items'] as $ii => $item) {
             if ($item['orderId'] === '') {
                 $reuse = bg_order_find_reusable($pdo, $item['partId'], $item['process']);

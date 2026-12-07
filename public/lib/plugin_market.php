@@ -2,6 +2,11 @@
 /**
  * 报工系统 · 插件市场后端（v1.1 · 双目录策略）
  *
+ * 模块: lib/plugin_market
+ * 职责: 插件市场索引与来源配置、安装/升级/卸载/回退，双目录合并扫描、zip 包校验与安全落盘
+ * 依赖: lib/http lib/plugin lib/net
+ * 注意: public/plugins 只读，data/market-plugins 为唯一写根；data/plugins.json 全程只读
+ *
  * 设计依据：docs/插件市场-架构设计.md v1.1（A.1.4 / A.3 / A.5 / B.5）。
  * 本文件由 api.php 在定义好 bg_* 基础函数与 $DATA_DIR 之后 require_once 引入，
  * 因此可直接复用 bg_json()/bg_fail()/bg_http()/bg_plugin_manifest()/bg_plugin_public() 等。

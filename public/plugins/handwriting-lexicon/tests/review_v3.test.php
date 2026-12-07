@@ -354,7 +354,10 @@ bglx_rev3_assert(!empty($disabled['skipped']), 'E9 retentionDays=0 禁用到期�
 echo "\n--- F. 归档目录穿越防护 ---\n";
 bglx_rev3_assert(bglx_rev_safe_archive_dir('../escape/') === null, 'F1 .. 相对穿越被拒');
 bglx_rev3_assert(bglx_rev_safe_archive_dir('/etc') === null, 'F2 data 目录外绝对路径被拒');
-bglx_rev3_assert(bglx_rev_safe_archive_dir('review-archive/') === $DATA3 . '/review-archive',
+/* Windows 下 sys_get_temp_dir() 为反斜杠路径，函数内部统一转成 /，比较前两边都归一化 */
+$safeArchive3 = bglx_rev_safe_archive_dir('review-archive/');
+bglx_rev3_assert($safeArchive3 !== null
+    && str_replace('\\', '/', $safeArchive3) === str_replace('\\', '/', $DATA3 . '/review-archive'),
     'F3 默认相对目录解析正确');
 
 /* ---------- G. AI / 入库仅判错行 ---------- */

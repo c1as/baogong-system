@@ -1,7 +1,7 @@
 /* 模块: views/report-items
    职责: 报工表单草稿状态、订单选项缓存、明细行渲染
    依赖: core/* ui/*
-   导出: draft orderOptionCache amountOf newItem orderCacheKey loadOrderOptions orderOptionsOf processCellHtml orderCellHtml ocrBarHtml procDescHtml itemRowHtml
+   导出: draft orderOptionCache amountOf newItem orderCacheKey loadOrderOptions orderOptionsOf processCellHtml orderCellHtml ocrBarHtml procDescHtml itemRowHtml duplicateRowIndex findDraftDuplicate
    注意: 仅被 report-form 使用，改动需同步明细表头 */
 'use strict';
 
@@ -23,6 +23,26 @@ function newItem(part) {
     orderId: '',
     orderTouched: false,
   };
+}
+
+/* 同一张报工单内，同一零件 + 同一工序只能有一行。
+   返回冲突行下标，-1 表示不重复。 */
+function duplicateRowIndex(partId, process, exceptIdx) {
+  if (!partId) return -1;
+  const key = String(process || '');
+  return draft.items.findIndex(
+    (it, i) => i !== exceptIdx && it.partId === partId && String(it.process || '') === key
+  );
+}
+
+function findDraftDuplicate() {
+  for (let i = 0; i < draft.items.length; i++) {
+    const it = draft.items[i];
+    if (!it.partId) continue;
+    const j = duplicateRowIndex(it.partId, it.process, i);
+    if (j >= 0 && j < i) return [j, i];
+  }
+  return null;
 }
 
 /* 订单下拉：按零件 + 工序远程查询，已报/剩余由服务端计算 */

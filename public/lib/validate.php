@@ -211,6 +211,7 @@ function bg_normalize_report($in, $existing, $db)
     }
 
     $items = array();
+    $seen = array();
     $idx = 0;
     foreach ($rawItems as $it) {
         $idx++;
@@ -231,6 +232,12 @@ function bg_normalize_report($in, $existing, $db)
         if ($process === '' && isset($part['processes'][0]['name'])) {
             $process = (string)$part['processes'][0]['name'];
         }
+        /* 同一张报工单内，同一零件 + 同一工序只允许出现一次 */
+        $itemKey = $part['id'] . "\x1f" . $process;
+        if (isset($seen[$itemKey])) {
+            bg_fail(400, '第 ' . $idx . ' 条与第 ' . $seen[$itemKey] . ' 条的零件和工序相同，请合并数量或修改工序');
+        }
+        $seen[$itemKey] = $idx;
 
         $orderId = bg_str(isset($it['orderId']) ? $it['orderId'] : '', 60, '第 ' . $idx . ' 条订单');
         $orderNo = '';

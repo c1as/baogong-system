@@ -355,10 +355,22 @@ async function viewReportForm(id, presetPartId, presetOrderId) {
           return;
         }
         cachePart(part);
-        it.partId = part.id;
         const ps = partProcesses(part);
-        it.process = ps.length ? ps[0].name : '';
-        it.price = ps.length ? ps[0].price : '';
+        let chosen = ps.length ? ps[0] : { name: '', price: '' };
+        const dupIdx = duplicateRowIndex(part.id, chosen.name, idx);
+        if (dupIdx >= 0) {
+          const alt = ps.find((p) => duplicateRowIndex(part.id, p.name, idx) < 0);
+          if (!alt) {
+            toast(`第 ${dupIdx + 1} 行已有该零件和工序，不能重复添加`, 'err');
+            renderItems();
+            return;
+          }
+          chosen = alt;
+          toast(`该零件默认工序已存在，已切换到「${alt.name}」`);
+        }
+        it.partId = part.id;
+        it.process = chosen.name;
+        it.price = chosen.price;
         it.orderId = '';
         it.orderTouched = false;
         renderItems().then(() => {
@@ -394,7 +406,14 @@ async function viewReportForm(id, presetPartId, presetOrderId) {
       row.addEventListener('change', (e) => {
         const f = e.target.dataset.f;
         if (f === 'process') {
-          it.process = e.target.value;
+          const nextProcess = e.target.value;
+          const dupIdx = duplicateRowIndex(it.partId, nextProcess, idx);
+          if (dupIdx >= 0) {
+            e.target.value = it.process || '';
+            toast(`第 ${dupIdx + 1} 行已有相同零件和工序，请选择其他工序`, 'err');
+            return;
+          }
+          it.process = nextProcess;
           const part = partCache.get(it.partId) || null;
           const ps = partProcesses(part);
           const hit = ps.find((x) => x.name === it.process);
@@ -408,10 +427,19 @@ async function viewReportForm(id, presetPartId, presetOrderId) {
           updateTotals();
           renderItems();
         } else if (f === 'order') {
-          it.orderId = e.target.value;
+          const nextOrderId = e.target.value;
+          const sel = orderOptionsOf(it).find((o) => o.id === nextOrderId);
+          if (sel && sel.process && sel.process !== it.process) {
+            const dupIdx = duplicateRowIndex(it.partId, sel.process, idx);
+            if (dupIdx >= 0) {
+              e.target.value = it.orderId || '';
+              toast(`该订单的工序与第 ${dupIdx + 1} 行重复，请先调整明细`, 'err');
+              return;
+            }
+          }
+          it.orderId = nextOrderId;
           it.orderTouched = true;
           /* 选中订单后把本行工序对齐到订单工序，避免工序与订单不一致 */
-          const sel = orderOptionsOf(it).find((o) => o.id === it.orderId);
           if (sel && sel.process && sel.process !== it.process) {
             it.process = sel.process;
             const ps = partProcesses(partCache.get(it.partId) || null);
@@ -575,6 +603,10 @@ async function viewReportForm(id, presetPartId, presetOrderId) {
         if (rec.process && !matchProcessName(part, rec.process) && partProcesses(part).length) {
           notes.push(`${part.no} 的工序「${rec.process}」不在工序表，已改用「${p.name}」`);
         }
+        if (duplicateRowIndex(part.id, p.name, -1) >= 0) {
+          notes.push(`${part.no} 的「${p.name}」已在明细中，跳过重复行`);
+          return;
+        }
         draft.items.push({
           key: uid(),
           partId: part.id,
@@ -665,6 +697,10 @@ async function viewReportForm(id, presetPartId, presetOrderId) {
       price: partPriceOf(part, processName),
       orderId: '',
     };
+    if (duplicateRowIndex(row.partId, row.process, -1) >= 0) {
+      toast('该零件和工序已在明细中，未重复添加', 'err');
+      return;
+    }
     if (draft.items.length === 1 && !draft.items[0].partId) draft.items[0] = row;
     else draft.items.push(row);
     renderItems();
@@ -946,6 +982,10 @@ async function viewReportForm(id, presetPartId, presetOrderId) {
     if (bad >= 0) return toast(`第 ${bad + 1} 行：请选择零件并填写数量`, 'err');
     if (draft.items.some((it) => it.price === '' || Number.isNaN(Number(it.price)))) {
       return toast('请填写单价', 'err');
+    }
+    const dupRows = findDraftDuplicate();
+    if (dupRows) {
+      return toast(`第 ${dupRows[0] + 1} 行与第 ${dupRows[1] + 1} 行零件和工序相同，请合并数量或修改工序`, 'err');
     }
 
     const btn = $('#repSave');

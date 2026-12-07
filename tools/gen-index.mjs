@@ -42,6 +42,18 @@ function parseHeader(text) {
   return out;
 }
 
+/** 从 api.php 的 $ACTIONS 路由表解析 action → 模块名，返回 { 模块: [action...] } */
+function parseRoutes(text) {
+  const routes = {};
+  const re = /^\s*'([^']+)'\s*=>\s*array\(\s*'([^']+)'\s*,\s*'([^']+)'\s*\)/gm;
+  let m;
+  while ((m = re.exec(text))) {
+    const [, action, mod] = m;
+    (routes[mod] = routes[mod] || []).push(action);
+  }
+  return routes;
+}
+
 const rel = (p) => path.relative(ROOT, p).replace(/\\/g, '/');
 const lines = [];
 
@@ -85,10 +97,19 @@ lines.push('', '## 后端', '');
 const libFiles = walk(path.join(PUB, 'lib'), '.php').filter((f) => parseHeader(read(f)));
 const actFiles = walk(path.join(PUB, 'actions'), '.php');
 if (libFiles.length || actFiles.length) {
+  // 以 api.php 路由表为准，避免头注释漏写/换行导致 Action 列表不全
+  const apiPath = path.join(PUB, 'api.php');
+  const routes = has(apiPath) ? parseRoutes(read(apiPath)) : {};
   lines.push('| 文件 | Action | 职责 | 依赖 |', '| --- | --- | --- | --- |');
   for (const f of [...libFiles, ...actFiles].sort()) {
     const h = parseHeader(read(f)) || {};
-    lines.push(`| ${rel(f)} | ${h['Action'] || '-'} | ${h['职责'] || '-'} | ${h['依赖'] || '-'} |`);
+    // 路由表按模块名对应 actions/<模块>.php，不能套到同名的 lib 文件上
+    const mod = path.basename(f, '.php');
+    const isActionFile = rel(f).startsWith('public/actions/');
+    const actions = isActionFile && routes[mod] && routes[mod].length
+      ? routes[mod].join(' ')
+      : (h['Action'] || '-');
+    lines.push(`| ${rel(f)} | ${actions} | ${h['职责'] || '-'} | ${h['依赖'] || '-'} |`);
   }
 } else {
   const api = path.join(PUB, 'api.php');
@@ -107,19 +128,27 @@ if (libFiles.length || actFiles.length) {
 }
 
 // ---------- 插件 ----------
-const pluginRoot = path.join(PUB, 'plugins');
-if (has(pluginRoot)) {
-  lines.push('', '## 插件', '', '| 插件 | 文件 |', '| --- | --- |');
-  for (const d of fs.readdirSync(pluginRoot).sort()) {
-    const dir = path.join(pluginRoot, d);
-    if (!fs.statSync(dir).isDirectory()) continue;
+// 与 lib/plugin_market.php 的 scanDir 一致：跳过 .bak/.tmp 等点目录，且必须存在 plugin.json
+const pluginRoots = [
+  { dir: path.join(PUB, 'plugins'), label: '必备' },
+  { dir: path.join(ROOT, 'data', 'market-plugins'), label: '市场' },
+];
+const plugins = [];
+for (const { dir: root, label } of pluginRoots) {
+  if (!has(root)) continue;
+  for (const d of fs.readdirSync(root).sort()) {
+    const dir = path.join(root, d);
+    if (!fs.statSync(dir).isDirectory() || d.startsWith('.')) continue;
     const meta = path.join(dir, 'plugin.json');
+    if (!has(meta)) continue;
     let name = d;
-    if (has(meta)) {
-      try { name = JSON.parse(read(meta)).name || d; } catch { /* 保持目录名 */ }
-    }
-    lines.push(`| ${name} | ${rel(dir).replace(/^public\/plugins\//, '')} |`);
+    try { name = JSON.parse(read(meta)).name || d; } catch { /* 保持目录名 */ }
+    plugins.push({ name, label, file: rel(dir) });
   }
+}
+if (plugins.length) {
+  lines.push('', '## 插件', '', '| 插件 | 来源 | 文件 |', '| --- | --- | --- |');
+  for (const p of plugins) lines.push(`| ${p.name} | ${p.label} | ${p.file} |`);
 }
 
 fs.mkdirSync(path.dirname(DOC), { recursive: true });

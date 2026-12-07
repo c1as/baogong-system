@@ -535,6 +535,67 @@ function bg_report_item_refs($in)
     return array($partIds, $orderIds);
 }
 
+/* 报工内容签名：用于识别“日期 + 内容”完全相同的重复报工。
+   只比较业务内容（零件/工序/数量/单价），不比较订单：自动建单每次会生成新订单，
+   若把订单算进签名，真正的重复反而会漏掉。 */
+function bg_report_items_sig($items)
+{
+    $rows = array();
+    foreach ($items as $it) {
+        if (!is_array($it)) {
+            continue;
+        }
+        $partId = isset($it['partId']) ? (string)$it['partId'] : '';
+        $process = isset($it['process']) ? (string)$it['process'] : '';
+        $qty = isset($it['qty']) ? (float)$it['qty'] : 0;
+        $price = isset($it['price']) ? (float)$it['price'] : 0;
+        $rows[] = $partId . "\x1f" . $process . "\x1f"
+            . number_format($qty, 4, '.', '') . "\x1f"
+            . number_format($price, 2, '.', '');
+    }
+    sort($rows, SORT_STRING);
+    return implode("\n", $rows);
+}
+
+/* 查找与 $report 内容相同的其他报工单；$excludeId 用于编辑时排除自身。
+   日期、报工人、车间、备注和明细集合都相同才算重复。 */
+function bg_report_find_duplicate($pdo, $report, $excludeId = '')
+{
+    $sig = bg_report_items_sig(isset($report['items']) ? $report['items'] : array());
+    if ($sig === '') {
+        return null;
+    }
+    $sql = 'SELECT id, no FROM reports WHERE date = ? AND worker = ? AND workshop = ? AND note = ?';
+    $params = array(
+        isset($report['date']) ? (string)$report['date'] : '',
+        isset($report['worker']) ? (string)$report['worker'] : '',
+        isset($report['workshop']) ? (string)$report['workshop'] : '',
+        isset($report['note']) ? (string)$report['note'] : '',
+    );
+    if ($excludeId !== '') {
+        $sql .= ' AND id <> ?';
+        $params[] = (string)$excludeId;
+    }
+    $stmt = $pdo->prepare($sql);
+    $stmt->execute($params);
+    $candidates = $stmt->fetchAll(PDO::FETCH_ASSOC);
+    if (!count($candidates)) {
+        return null;
+    }
+    $ids = array();
+    foreach ($candidates as $row) {
+        $ids[] = $row['id'];
+    }
+    $itemsMap = bg_items_for($pdo, $ids);
+    foreach ($candidates as $row) {
+        $other = isset($itemsMap[$row['id']]) ? $itemsMap[$row['id']] : array();
+        if (bg_report_items_sig($other) === $sig) {
+            return array('id' => $row['id'], 'no' => $row['no']);
+        }
+    }
+    return null;
+}
+
 /* 单张报工单（含明细），编辑/删除时用 */
 function bg_report_by_id($pdo, $id)
 {
