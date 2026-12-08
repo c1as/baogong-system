@@ -1,7 +1,7 @@
 /* 模块: views/report-items
    职责: 报工表单草稿状态、订单选项缓存、明细行渲染
    依赖: core/* ui/*
-   导出: draft orderOptionCache amountOf newItem orderCacheKey loadOrderOptions orderOptionsOf processCellHtml orderCellHtml ocrBarHtml procDescHtml itemRowHtml duplicateRowIndex findDraftDuplicate
+   导出: draft orderOptionCache amountOf newItem orderCacheKey loadOrderOptions orderOptionsOf currentReportDate orderFitsDate processCellHtml orderCellHtml ocrBarHtml procDescHtml itemRowHtml duplicateRowIndex findDraftDuplicate
    注意: 仅被 report-form 使用，改动需同步明细表头 */
 'use strict';
 
@@ -86,10 +86,28 @@ function orderWithinDays(order, days) {
   return Date.now() - t <= days * 86400000;
 }
 
+/* 当前报工日期：以表单里的日期为准，避免切换日期后订单选项未刷新 */
+function currentReportDate() {
+  const el = document.getElementById('rDate');
+  const v = el && el.value ? el.value : draft && draft.date ? draft.date : '';
+  return /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : '';
+}
+
+/* 报工只能并入订单日期不晚于报工日期的订单 */
+function orderFitsDate(order, date) {
+  const d = String(order && order.date ? order.date : '');
+  if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(d)) return true;
+  return d <= date;
+}
+
 function orderOptionsOf(it) {
   const all = orderOptionCache.get(orderCacheKey(it.partId, it.process)) || [];
+  const date = currentReportDate();
   return all.filter((o) => {
     if (it.orderId && o.id === it.orderId) return true;
+    /* 工序必须与当前行一致，避免把零件的其他工序订单列进来 */
+    if (String(o.process || '') !== String(it.process || '')) return false;
+    if (!orderFitsDate(o, date)) return false;
     if (orderRemaining(o) > 0) return true;
     return orderWithinDays(o, 30);
   });
@@ -207,6 +225,6 @@ function itemRowHtml(it, idx) {
     </div>
     <div class="f f-amount"><div class="f-label">金额</div><div class="amount-val">${money(amountOf(it))}</div></div>
     <div class="f f-order"><div class="f-label">订单</div>${orderCellHtml(it)}</div>
-    <button type="button" class="icon-btn danger del" data-del title="删除本行">${icon('x', 16)}</button>
+    <button type="button" class="icon-btn danger del" data-del title="删除本行" aria-label="删除本行">${icon('x', 16)}</button>
   </div>${procDescHtml(part)}`;
 }

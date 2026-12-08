@@ -253,6 +253,76 @@ function bg_drawing_save($part, $dataUrl)
     return array('path' => 'drawings/' . $fname, 'name' => $fname, 'type' => $ext === 'pdf' ? 'pdf' : 'image');
 }
 
+/* 列表缩略图：按需生成并缓存到 data/images/thumbs，返回缩略图路径；
+   w 仅接受白名单宽度，PDF、GD 不可用或原图本身不宽于目标时返回 ''（调用方回退原图） */
+function bg_image_thumb($path, $w)
+{
+    global $IMG_ROOT;
+    $w = (int)$w;
+    if (!in_array($w, array(120, 160, 240, 320, 480), true)) {
+        return '';
+    }
+    $ext = strtolower(pathinfo($path, PATHINFO_EXTENSION));
+    if (!in_array($ext, array('jpg', 'jpeg', 'png', 'webp'), true)) {
+        return '';
+    }
+    if (!function_exists('imagecreatetruecolor') || !function_exists('imagejpeg')) {
+        return '';
+    }
+    $info = @getimagesize($path);
+    if (!$info || empty($info[0]) || empty($info[1]) || $info[0] <= $w) {
+        return '';
+    }
+    $root = str_replace('\\', '/', $IMG_ROOT);
+    $real = str_replace('\\', '/', $path);
+    $rel = strpos($real, $root) === 0 ? ltrim(substr($real, strlen($root)), '/') : basename($real);
+    $stamp = (int)@filemtime($path);
+    $size = (int)@filesize($path);
+    $dir = $IMG_ROOT . '/thumbs';
+    if (!is_dir($dir) && !@mkdir($dir, 0775, true) && !is_dir($dir)) {
+        return '';
+    }
+    $out = $dir . '/' . md5($rel . '|' . $stamp . '|' . $size . '|' . $w) . '.jpg';
+    if (is_file($out)) {
+        return $out;
+    }
+    $src = false;
+    if ($ext === 'png') {
+        $src = @imagecreatefrompng($path);
+    } elseif ($ext === 'webp') {
+        $src = function_exists('imagecreatefromwebp') ? @imagecreatefromwebp($path) : false;
+    } else {
+        $src = @imagecreatefromjpeg($path);
+    }
+    if (!$src) {
+        return '';
+    }
+    $sw = imagesx($src);
+    $sh = imagesy($src);
+    $h = max(1, (int)round($sw > 0 ? $sh * $w / $sw : $w));
+    $dst = imagecreatetruecolor($w, $h);
+    if (!$dst) {
+        imagedestroy($src);
+        return '';
+    }
+    $white = imagecolorallocate($dst, 255, 255, 255);
+    imagefilledrectangle($dst, 0, 0, $w, $h, $white);
+    imagecopyresampled($dst, $src, 0, 0, 0, 0, $w, $h, $sw, $sh);
+    imagedestroy($src);
+    $tmp = $out . '.' . getmypid() . '.tmp';
+    $ok = @imagejpeg($dst, $tmp, 78);
+    imagedestroy($dst);
+    if (!$ok) {
+        @unlink($tmp);
+        return '';
+    }
+    if (!@rename($tmp, $out)) {
+        @unlink($tmp);
+        return '';
+    }
+    return $out;
+}
+
 /* 零件改名后同步图纸文件名 */
 function bg_drawings_rename($drawings, $part)
 {

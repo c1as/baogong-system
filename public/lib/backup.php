@@ -223,6 +223,8 @@ function bg_data_clear()
             }
         }
     }
+    /* 缩略图缓存随图片一起清除，避免残留已删除图片的派生文件 */
+    bg_clear_dir_files(dirname($PART_IMG_DIR) . '/thumbs');
     /* 识别与审查数据：审查工作台列表来自 OCR 日志，逐条判定存在审查记录与归档。
        handwriting_lexicon.json 是人工积累的词库资产，不随业务数据清除。 */
     $logs = bg_clear_dir_files($DATA_DIR . '/ocr-logs');

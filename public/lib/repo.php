@@ -413,19 +413,24 @@ function bg_order_delete($pdo, $id)
 }
 
 /* 找可复用订单：同零件 + 同工序，且订单数量尚未报满；同条件取最近一张。
-   报工未选订单时优先并入已有订单，避免每次报工都新建一张。 */
-function bg_order_find_reusable($pdo, $partId, $process)
+   报工未选订单时优先并入已有订单，避免每次报工都新建一张。
+   报工只能并入订单日期不晚于报工日期的订单：旧日期报工不能挂到新日期订单上。 */
+function bg_order_find_reusable($pdo, $partId, $process, $reportDate = '')
 {
     $partId = (string)$partId;
     if ($partId === '') {
         return null;
     }
-    $stmt = $pdo->prepare(
-        'SELECT o.* FROM orders o
-         WHERE o.part_id = ? AND COALESCE(o.process, \'\') = ?
-         ORDER BY COALESCE(o.date, \'\') DESC, COALESCE(o.created_at, \'\') DESC, o.id DESC'
-    );
-    $stmt->execute(array($partId, (string)$process));
+    $params = array($partId, (string)$process);
+    $sql = 'SELECT o.* FROM orders o
+         WHERE o.part_id = ? AND COALESCE(o.process, \'\') = ?';
+    if (preg_match('/^\d{4}-\d{2}-\d{2}$/', (string)$reportDate)) {
+        $sql .= ' AND (COALESCE(o.date, \'\') = \'\' OR o.date <= ?)';
+        $params[] = (string)$reportDate;
+    }
+    $sql .= ' ORDER BY COALESCE(o.date, \'\') DESC, COALESCE(o.created_at, \'\') DESC, o.id DESC';
+    $stmt = $pdo->prepare($sql);
+    $stmt->execute($params);
     $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
     if (!count($rows)) {
         return null;

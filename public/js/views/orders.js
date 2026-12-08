@@ -45,10 +45,10 @@ function orderCardHtml(o) {
       </div>
       <div class="order-qty"><small>数量</small>${fmtQty(o.qty)}</div>
       <div class="order-actions">
-        <a class="icon-btn" href="#/reports/new?order=${esc(o.id)}" title="继续报工">${icon('plus', 17)}</a>
-        <button class="icon-btn" data-act="order-edit" data-id="${o.id}" title="编辑">${icon('edit', 17)}</button>
-        <button class="icon-btn" data-act="order-merge" data-id="${o.id}" title="合并到其他订单">${icon('package', 17)}</button>
-        <button class="icon-btn danger" data-act="order-del" data-id="${o.id}" title="删除">${icon('trash', 17)}</button>
+        <a class="icon-btn" href="#/reports/new?order=${esc(o.id)}" title="继续报工" aria-label="继续报工">${icon('plus', 17)}</a>
+        <button class="icon-btn" data-act="order-edit" data-id="${o.id}" title="编辑" aria-label="编辑订单">${icon('edit', 17)}</button>
+        <button class="icon-btn" data-act="order-merge" data-id="${o.id}" title="合并到其他订单" aria-label="合并到其他订单">${icon('package', 17)}</button>
+        <button class="icon-btn danger" data-act="order-del" data-id="${o.id}" title="删除" aria-label="删除订单">${icon('trash', 17)}</button>
       </div>
     </div>
     <div class="order-progress"><div class="bar"><i style="width:${pct}%"></i></div><span>已报 ${fmtQty(stat.qty)} / ${fmtQty(o.qty)} · ${orderRemainText(o)}</span></div>
@@ -85,7 +85,7 @@ function viewOrders() {
   view.innerHTML = `
     <div class="toolbar order-filter">
       ${rangeFilterHtml('ordRange', orderRange)}
-      <div class="search">${icon('search', 16)}<input class="input" id="ordSearch" placeholder="搜索订单号 / 零件 / 工序" value="${esc(orderQuery)}" autocomplete="off"></div>
+      <div class="search">${icon('search', 16)}<input class="input" id="ordSearch" placeholder="搜索订单号 / 零件 / 工序" aria-label="搜索订单" value="${esc(orderQuery)}" autocomplete="off"></div>
     </div>
     <div class="order-list" id="orderList"></div>`;
 
@@ -117,7 +117,7 @@ async function loadOrders(reset) {
   try {
     const params = new URLSearchParams({
       page: String(orderStore.page + 1),
-      pageSize: '100',
+      pageSize: window.matchMedia('(max-width: 640px)').matches ? '50' : '100',
       q: orderQuery.trim(),
     });
     if (orderRange.from) params.set('from', orderRange.from);
@@ -367,7 +367,7 @@ async function viewOrderDetail(id) {
             .slice(0, 3)
             .map(
               (f) =>
-                `<a href="${esc(imgUrl(f))}" target="_blank" rel="noopener"><img src="${esc(imgUrl(f))}" alt="报工附件" loading="lazy"></a>`
+                `<a href="${esc(imgUrl(f))}" data-zoom="报工附件" target="_blank" rel="noopener"><img src="${esc(thumbUrl(f))}" alt="报工附件" loading="lazy" decoding="async"></a>`
             )
             .join('');
           return `<article class="tl-rep">

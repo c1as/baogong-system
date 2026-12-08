@@ -1,6 +1,6 @@
 <?php
 /* 模块: actions/orders
-   Action: orders.list orders.search orders.get orders.detail order.create order.update order.delete order.merge
+   Action: orders.list orders.search orders.get orders.detail order.create order.update order.delete order.merge orders.repair_merged
    职责: 订单查询、报工轨迹汇总与增删改，附带已报量、剩余量与报工次数
    依赖: lib/repo lib/validate lib/query
    注意: 已报量来自报工明细，勿重复累计 */
@@ -319,5 +319,153 @@ function act_order_merge()
     }
     $list = bg_orders_enrich($pdo, array($result['order']));
     bg_json(200, array('ok' => true, 'order' => $list[0], 'moved' => $result['moved']));
+    return;
+}
+
+/* 修复历史数据：报工日期早于所属自动订单日期（旧报工被并入新日期订单）。
+   只看备注为「报工自动创建」的订单；按 报工日期 + 零件 + 工序 分组，
+   能并入同日期或更早的未报满订单就并入，否则按报工日期新建自动订单。
+   apply 为空时只返回检查结果，便于前端确认后再修复。 */
+function act_orders_repair_merged()
+{
+    global $method;
+    if ($method !== 'POST') {
+        bg_fail(405, '请求方法不支持');
+    }
+    $body = bg_body();
+    $apply = !empty($body['apply']);
+    $pdo = bg_pdo();
+    $sql = 'SELECT ri.id AS item_id, ri.report_id, ri.part_id, ri.part_no, ri.part_name, ri.process,
+                   ri.qty, ri.order_id, ri.order_no,
+                   r.no AS report_no, r.date AS report_date,
+                   o.no AS order_no_old, o.date AS order_date
+            FROM report_items ri
+            JOIN reports r ON r.id = ri.report_id
+            JOIN orders o ON o.id = ri.order_id
+            WHERE COALESCE(ri.order_id, \'\') <> \'\'
+              AND COALESCE(r.date, \'\') <> \'\'
+              AND COALESCE(o.date, \'\') <> \'\'
+              AND r.date < o.date
+              AND o.note LIKE \'报工自动创建%\'
+            ORDER BY r.date, ri.report_id, ri.sort, ri.id';
+    $rows = $pdo->query($sql)->fetchAll(PDO::FETCH_ASSOC);
+    $total = count($rows);
+    $affected = array();
+    foreach ($rows as $row) {
+        $affected[$row['report_id']] = true;
+    }
+    if (!$apply) {
+        $samples = array();
+        foreach (array_slice($rows, 0, 10) as $row) {
+            $samples[] = array(
+                'reportNo' => $row['report_no'],
+                'reportDate' => $row['report_date'],
+                'orderNo' => $row['order_no_old'],
+                'orderDate' => $row['order_date'],
+                'partNo' => $row['part_no'],
+                'process' => $row['process'],
+                'qty' => (float)$row['qty'],
+            );
+        }
+        bg_json(200, array(
+            'ok' => true,
+            'apply' => false,
+            'items' => $total,
+            'reports' => count($affected),
+            'samples' => $samples,
+        ));
+        return;
+    }
+    if (!$total) {
+        bg_json(200, array(
+            'ok' => true, 'apply' => true, 'items' => 0, 'reports' => 0,
+            'ordersCreated' => 0, 'ordersReused' => 0, 'ordersRemoved' => 0,
+        ));
+        return;
+    }
+
+    $groups = array();
+    $oldOrderIds = array();
+    foreach ($rows as $row) {
+        $key = $row['report_date'] . "\x1f" . $row['part_id'] . "\x1f" . $row['process'];
+        if (!isset($groups[$key])) {
+            $groups[$key] = array(
+                'date' => $row['report_date'],
+                'partId' => $row['part_id'],
+                'process' => $row['process'],
+                'rows' => array(),
+            );
+        }
+        $groups[$key]['rows'][] = $row;
+        $oldOrderIds[$row['order_id']] = true;
+    }
+
+    $created = 0;
+    $reused = 0;
+    $moved = 0;
+    $removed = 0;
+    $pdo->beginTransaction();
+    try {
+        $updItem = $pdo->prepare('UPDATE report_items SET order_id = ?, order_no = ? WHERE id = ?');
+        foreach ($groups as $group) {
+            $first = $group['rows'][0];
+            $order = bg_order_find_reusable($pdo, $group['partId'], (string)$group['process'], $group['date']);
+            if ($order) {
+                $reused++;
+            } else {
+                $qty = 0;
+                foreach ($group['rows'] as $row) {
+                    $qty += (float)$row['qty'];
+                }
+                $no = bg_seq_next_no($pdo, 'orders', 'PO' . str_replace('-', '', $group['date']) . '-');
+                $now = gmdate('Y-m-d\TH:i:s\Z');
+                $order = array(
+                    'id' => bg_uuid(),
+                    'no' => $no,
+                    'date' => $group['date'],
+                    'partId' => $first['part_id'],
+                    'partNo' => isset($first['part_no']) ? $first['part_no'] : '',
+                    'partName' => isset($first['part_name']) ? $first['part_name'] : '',
+                    'process' => (string)$group['process'],
+                    'qty' => bg_round($qty),
+                    'note' => '报工自动创建',
+                    'createdAt' => $now,
+                    'updatedAt' => $now,
+                );
+                bg_order_insert($pdo, $order);
+                $created++;
+            }
+            foreach ($group['rows'] as $row) {
+                $updItem->execute(array($order['id'], $order['no'], $row['item_id']));
+                $moved++;
+            }
+        }
+        /* 表头订单号跟随第一条明细，保持列表展示一致 */
+        $updHead = $pdo->prepare(
+            'UPDATE reports SET
+               order_id = (SELECT order_id FROM report_items WHERE report_id = reports.id ORDER BY sort, id LIMIT 1),
+               order_no = (SELECT order_no FROM report_items WHERE report_id = reports.id ORDER BY sort, id LIMIT 1)
+             WHERE id = ?'
+        );
+        foreach (array_keys($affected) as $rid) {
+            $updHead->execute(array($rid));
+        }
+        $removed = bg_order_cleanup_auto($pdo, array_keys($oldOrderIds));
+        $pdo->commit();
+    } catch (Throwable $e) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        throw $e;
+    }
+    bg_json(200, array(
+        'ok' => true,
+        'apply' => true,
+        'items' => $moved,
+        'reports' => count($affected),
+        'ordersCreated' => $created,
+        'ordersReused' => $reused,
+        'ordersRemoved' => $removed,
+    ));
     return;
 }

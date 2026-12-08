@@ -47,7 +47,7 @@ async function viewReconcileList() {
           <span class="rec-chip ${diff ? 'bad' : 'ok'}">${diff ? `差异 ${fmtQty(diff)} 项` : '全部一致'}</span>
           <span class="rec-item-amount ${Math.abs(Number(s.amountDiff) || 0) > 0.005 ? 'rec-neg' : ''}">金额差 ${recSignedMoney(s.amountDiff)}</span>
         </div>
-        <button type="button" class="icon-btn rec-item-del" data-act="rec-del" data-id="${esc(it.id)}" title="删除">${icon('trash', 15)}</button>
+        <button type="button" class="icon-btn rec-item-del" data-act="rec-del" data-id="${esc(it.id)}" title="删除" aria-label="删除该行">${icon('trash', 15)}</button>
       </div>`;
     })
     .join('')}</div>`;

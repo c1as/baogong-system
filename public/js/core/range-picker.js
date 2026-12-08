@@ -178,7 +178,12 @@ function setupRangeFilter(el, range, onChange) {
 
   function renderCrumb() {
     const order = ['year', 'month', 'week'];
-    const labels = { year: sYear + '年', month: sMonth + '月', week: '第' + sWeek + '周' };
+    /* 未进入的层级显示动作名（按月 / 按周），当前层级显示已选值，点面包屑可下钻 */
+    const labels = {
+      year: sYear + '年',
+      month: level === 'year' ? '按月' : sMonth + '月',
+      week: level === 'week' ? '第' + sWeek + '周' : '按周',
+    };
     let html = '';
     order.forEach((lv, i) => {
       const cls = 'rf-seg' + (lv === level ? ' on' : ' done');
@@ -225,8 +230,9 @@ function setupRangeFilter(el, range, onChange) {
         c.addEventListener('click', () => {
           sYear = Number(c.dataset.y);
           if (sWeek > maxWeek()) sWeek = maxWeek();
+          /* 点年份只确认「按年」，不再自动跳进月份；需要更细粒度时点上方「按月 / 按周」 */
           granularity = 'year';
-          level = 'month';
+          level = 'year';
           renderSingle();
           updateOk();
         });
@@ -252,8 +258,9 @@ function setupRangeFilter(el, range, onChange) {
         c.addEventListener('click', () => {
           sMonth = Number(c.dataset.m);
           sWeek = 1;
+          /* 点月份只确认「按月」，不再自动跳进周 */
           granularity = 'month';
-          level = 'week';
+          level = 'month';
           renderSingle();
           updateOk();
         });
@@ -508,6 +515,40 @@ function setupRangeFilter(el, range, onChange) {
     if (mode === 'single') renderSingle();
     else renderRange();
     updateOk();
+    if (sheet.classList.contains('show')) placeSheet();
+  }
+
+  /* 桌面端：浮窗贴着筛选按钮弹出；放不下时向上翻转并限制在视口内 */
+  function placeSheet() {
+    if (!window.matchMedia('(min-width: 720px)').matches) {
+      sheet.style.left = '';
+      sheet.style.top = '';
+      sheet.style.width = '';
+      sheet.style.transformOrigin = '';
+      return;
+    }
+    const rect = trigger.getBoundingClientRect();
+    const gap = 8;
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const width = Math.min(440, vw - 24);
+    sheet.style.width = width + 'px';
+    const h = sheet.offsetHeight || 0;
+    let left = Math.max(12, Math.min(rect.left, vw - width - 12));
+    let top = rect.bottom + gap;
+    let origin = 'top center';
+    if (h && top + h > vh - 12) {
+      const above = rect.top - gap - h;
+      if (above >= 12) {
+        top = above;
+        origin = 'bottom center';
+      } else {
+        top = Math.max(12, vh - h - 12);
+      }
+    }
+    sheet.style.left = Math.round(left) + 'px';
+    sheet.style.top = Math.round(top) + 'px';
+    sheet.style.transformOrigin = origin;
   }
 
   function open() {
@@ -515,11 +556,13 @@ function setupRangeFilter(el, range, onChange) {
     pending = { ...state };
     paintTrigger();
     renderAll();
+    placeSheet();
     trigger.classList.add('active');
     mask.classList.add('show');
     sheet.classList.add('show');
     document.body.style.overflow = 'hidden';
     document.addEventListener('keydown', onKey);
+    window.addEventListener('resize', placeSheet);
   }
 
   function close(keepText) {
@@ -528,6 +571,7 @@ function setupRangeFilter(el, range, onChange) {
     trigger.classList.remove('active');
     document.body.style.overflow = '';
     document.removeEventListener('keydown', onKey);
+    window.removeEventListener('resize', placeSheet);
     if (!keepText) paintTrigger();
   }
 

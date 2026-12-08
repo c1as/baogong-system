@@ -1,5 +1,6 @@
 data/
 public/.cache/
+dist/
 server.log
 server.pid
 app.env

@@ -42,7 +42,7 @@ async function openPartDrawings(id) {
         return `<div class="drawing-item">${thumb}<span class="dname">${esc(d.name)}</span>
           <span class="dtype">${d.type === 'pdf' ? 'PDF' : '图片'}</span>
           <button type="button" class="btn btn-ghost btn-sm" data-draw-view="${i}">查看</button>
-          <button type="button" class="icon-btn danger" data-draw-remove="${i}" title="删除">${icon('trash', 15)}</button></div>`;
+          <button type="button" class="icon-btn danger" data-draw-remove="${i}" title="删除" aria-label="删除图纸">${icon('trash', 15)}</button></div>`;
       })
       .join('')}</div>
     <div class="drawing-preview" id="drawingPreview" hidden></div>

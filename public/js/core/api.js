@@ -60,11 +60,16 @@ async function refreshPlugins() {
   }
 }
 
-/* 插件市场角标：非阻塞加载升级数量，失败静默 */
-async function refreshMarketBadge() {
+/* 插件市场角标：改为进入设置菜单时按需加载，避免首屏多发一次 30KB 请求；
+   安装/升级/卸载等会改变升级数的操作用 refreshMarketBadge(true) 强制刷新 */
+let marketBadgeLoaded = false;
+
+async function refreshMarketBadge(force = false) {
+  if (marketBadgeLoaded && !force) return;
   try {
     const data = await api('GET', 'api.php?action=plugin.market.list');
     state.marketUpgradeCount = Number(data.upgradeCount) || 0;
+    marketBadgeLoaded = true;
   } catch {
     state.marketUpgradeCount = 0;
   }

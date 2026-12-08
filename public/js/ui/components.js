@@ -1,7 +1,7 @@
 /* 模块: ui/components
    职责: 通用组件：空态、toast、弹窗、确认框、下拉组合框
    依赖: core/util core/icons
-   导出: emptyState toast openModal confirmDialog comboHtml closeAllCombos setupCombo
+   导出: emptyState toast openModal confirmDialog openImageViewer comboHtml closeAllCombos setupCombo
    注意: 弹窗挂在 #modalRoot 下 */
 'use strict';
 
@@ -30,19 +30,52 @@ function toast(msg, type = '') {
   }, 2600);
 }
 
+/* 弹窗内可聚焦元素（过滤不可见项），用于焦点圈定 */
+function focusablesIn(box) {
+  return Array.from(
+    box.querySelectorAll(
+      'a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])'
+    )
+  ).filter((el) => el.offsetParent !== null);
+}
+
 function openModal(html, onDismiss) {
   const root = $('#modalRoot');
-  root.innerHTML = `<div class="modal-mask"><div class="modal" role="dialog" aria-modal="true">${html}</div></div>`;
+  const lastFocus = document.activeElement;
+  root.innerHTML = `<div class="modal-mask"><div class="modal" role="dialog" aria-modal="true" tabindex="-1">${html}</div></div>`;
   const mask = root.firstElementChild;
+  const modal = mask.firstElementChild;
   let closed = false;
   const onKey = (e) => {
-    if (e.key === 'Escape') dismiss();
+    if (e.key === 'Escape') {
+      dismiss();
+      return;
+    }
+    /* Tab 在弹窗内循环，避免焦点跑到背后的页面 */
+    if (e.key === 'Tab') {
+      const list = focusablesIn(modal);
+      if (!list.length) {
+        e.preventDefault();
+        modal.focus();
+        return;
+      }
+      const first = list[0];
+      const last = list[list.length - 1];
+      if (e.shiftKey && document.activeElement === first) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault();
+        first.focus();
+      }
+    }
   };
   function close() {
     if (closed) return;
     closed = true;
     root.innerHTML = '';
     document.removeEventListener('keydown', onKey);
+    if (lastFocus && typeof lastFocus.focus === 'function') lastFocus.focus();
   }
   function dismiss() {
     if (closed) return;
@@ -53,6 +86,10 @@ function openModal(html, onDismiss) {
   mask.addEventListener('mousedown', (e) => {
     if (e.target === mask) dismiss();
   });
+  setTimeout(() => {
+    const list = focusablesIn(modal);
+    (list[0] || modal).focus();
+  }, 20);
   return { root, close };
 }
 
@@ -85,6 +122,42 @@ function confirmDialog({ title, message, okText = '确定', cancelText = '取消
     });
   });
 }
+
+/* 图片放大查看：报工附件缩略图点击后全屏预览，点任意位置或按 Esc 关闭 */
+function openImageViewer(src, alt) {
+  if (!src) return;
+  const root = $('#modalRoot');
+  const lastFocus = document.activeElement;
+  root.innerHTML = `<div class="img-viewer" role="dialog" aria-modal="true" tabindex="-1">
+    <img src="${esc(src)}" alt="${esc(alt || '')}">
+    <button type="button" class="img-viewer-close" aria-label="关闭">${icon('x', 20)}</button>
+  </div>`;
+  const box = root.firstElementChild;
+  const closeBtn = box.querySelector('.img-viewer-close');
+  let closed = false;
+  function close() {
+    if (closed) return;
+    closed = true;
+    document.removeEventListener('keydown', onKey);
+    root.innerHTML = '';
+    if (lastFocus && typeof lastFocus.focus === 'function') lastFocus.focus();
+  }
+  function onKey(e) {
+    if (e.key === 'Escape') close();
+  }
+  document.addEventListener('keydown', onKey);
+  box.addEventListener('click', close);
+  setTimeout(() => closeBtn.focus(), 20);
+  return close;
+}
+
+/* 报工附件链接统一拦截为站内放大，避免跳到新标签页 */
+document.addEventListener('click', (e) => {
+  const link = e.target.closest('a[data-zoom]');
+  if (!link) return;
+  e.preventDefault();
+  openImageViewer(link.getAttribute('href'), link.getAttribute('data-zoom') || '图片');
+});
 
 /* -------------------------------------------------------------------- 下拉选择 */
 

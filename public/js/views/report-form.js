@@ -324,6 +324,13 @@ async function viewReportForm(id, presetPartId, presetOrderId) {
     });
   }
 
+  /* 点击附件缩略图放大查看 */
+  attachList.addEventListener('click', (e) => {
+    const img = e.target.closest('.attach-thumb img');
+    if (!img) return;
+    openImageViewer(img.src, '报工附件');
+  });
+
   async function ensureItemData() {
     const ids = draft.items.map((it) => it.partId).filter(Boolean);
     const tasks = [];
@@ -464,6 +471,11 @@ async function viewReportForm(id, presetPartId, presetOrderId) {
   renderAttachments();
   $('#reportForm').addEventListener('input', scheduleSaveDraft);
   $('#reportForm').addEventListener('change', scheduleSaveDraft);
+  /* 日期变化后重新筛订单：报工日期不能挂到更晚日期的订单上 */
+  $('#rDate').addEventListener('change', () => {
+    draft.date = $('#rDate').value;
+    renderItems();
+  });
   if (restoredDraft) toast('已恢复上次未提交的报工草稿', 'ok');
 
   /* ---------------- 拍照识别（插件） ---------------- */

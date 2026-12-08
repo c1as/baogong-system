@@ -12,7 +12,7 @@ function viewParts() {
   setHead(
     '零件列表',
     '每个零件可设置多道工序和单价',
-    `<div class="search">${icon('search', 16)}<input class="input" id="partSearch" placeholder="搜索图号 / 名称 / 材料" value="${esc(partQuery)}" autocomplete="off"></div>
+    `<div class="search">${icon('search', 16)}<input class="input" id="partSearch" placeholder="搜索图号 / 名称 / 材料" aria-label="搜索零件" value="${esc(partQuery)}" autocomplete="off"></div>
      <button class="btn btn-ghost" data-action="parts-import">${icon('upload', 16)}导入</button>
      <button class="btn btn-ghost" data-action="parts-export">${icon('download', 16)}导出</button>
      <button class="btn btn-primary" data-action="new-part">${icon('plus', 16)}新增零件</button>`
@@ -58,7 +58,7 @@ async function loadParts(reset) {
   try {
     const params = new URLSearchParams({
       page: String(partStore.page + 1),
-      pageSize: '100',
+      pageSize: window.matchMedia('(max-width: 640px)').matches ? '50' : '100',
       q: partQuery.trim(),
     });
     const data = await api('GET', 'api.php?action=parts.list&' + params.toString());
@@ -118,7 +118,7 @@ function renderPartRows() {
         }
         const meta = metaBits.join('');
         return `<div class="part-row">
-        <button type="button" class="part-thumb" data-act="part-image" data-id="${p.id}" title="${p.image ? '点击放大零件图片' : '暂无零件图片'}">${p.image ? `<img src="${esc(imgUrl(p.image))}" alt="" loading="lazy">` : icon('image', 26)}</button>
+        <button type="button" class="part-thumb" data-act="part-image" data-id="${p.id}" title="${p.image ? '点击放大零件图片' : '暂无零件图片'}">${p.image ? `<img src="${esc(thumbUrl(p.image))}" alt="" loading="lazy" decoding="async">` : icon('image', 26)}</button>
         <div class="part-main">
           <div class="part-name"><span class="nm">${esc(p.no)}</span>${p.name ? `<span class="name-tag">${esc(p.name)}</span>` : ''}</div>
           ${meta ? `<div class="part-meta">${meta}</div>` : ''}
@@ -126,9 +126,9 @@ function renderPartRows() {
         </div>
         <div class="part-actions">
           <div class="pa-btns">
-            <button class="icon-btn" data-act="part-report" data-id="${p.id}" title="用这个零件报工">${icon('plusCircle', 18)}</button>
-            <button class="icon-btn" data-act="part-edit" data-id="${p.id}" title="编辑">${icon('edit', 17)}</button>
-            <button class="icon-btn danger" data-act="part-del" data-id="${p.id}" title="删除">${icon('trash', 17)}</button>
+            <button class="icon-btn" data-act="part-report" data-id="${p.id}" title="用这个零件报工" aria-label="用这个零件报工">${icon('plusCircle', 18)}</button>
+            <button class="icon-btn" data-act="part-edit" data-id="${p.id}" title="编辑" aria-label="编辑零件">${icon('edit', 17)}</button>
+            <button class="icon-btn danger" data-act="part-del" data-id="${p.id}" title="删除" aria-label="删除零件">${icon('trash', 17)}</button>
           </div>
           ${drawings.length ? `<button class="drawing-btn" data-act="part-drawings" data-id="${p.id}" title="查看零件图纸">${icon('file', 15)}图纸 (${drawings.length})</button>` : ''}
         </div>

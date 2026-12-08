@@ -15,6 +15,16 @@ function act_image()
     $ext = strtolower(pathinfo($path, PATHINFO_EXTENSION));
     $types = array('jpg' => 'image/jpeg', 'jpeg' => 'image/jpeg', 'png' => 'image/png', 'webp' => 'image/webp', 'pdf' => 'application/pdf');
     $ctype = isset($types[$ext]) ? $types[$ext] : 'application/octet-stream';
+    /* 列表缩略图：w 仅接受白名单宽度，生成失败或 PDF 时静默回退原图 */
+    $w = isset($_GET['w']) ? (int)$_GET['w'] : 0;
+    if ($w > 0) {
+        $thumb = bg_image_thumb($path, $w);
+        if ($thumb !== '') {
+            $path = $thumb;
+            $ext = 'jpg';
+            $ctype = 'image/jpeg';
+        }
+    }
     $size = filesize($path);
     header('Content-Type: ' . $ctype);
     header('Accept-Ranges: bytes');

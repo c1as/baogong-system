@@ -152,9 +152,9 @@ function viewStats() {
   $('#view').innerHTML = `
     <div class="toolbar stats-filter">
       ${rangeFilterHtml('stRange', statRange)}
+      <div class="search">${icon('search', 16)}<input class="input" id="stSearch" placeholder="搜索单号 / 人员 / 零件 / 工序" aria-label="搜索报工明细" value="${esc(statQuery)}" autocomplete="off"></div>
       ${multiSelectHtml('msOrder', '全部订单')}
       ${multiSelectHtml('msPart', '全部零件')}
-      <div class="search">${icon('search', 16)}<input class="input" id="stSearch" placeholder="搜索单号 / 人员 / 零件 / 工序" value="${esc(statQuery)}" autocomplete="off"></div>
     </div>
     <div class="stats" id="stCards"></div>
     <div class="table-card"><table class="mini-table stats-table" id="stTable"></table></div>
@@ -359,6 +359,14 @@ async function viewDataStats() {
         <tbody>${yearTbody}</tbody>
       </table>
     </div>
+    <div class="table-card" style="margin-top:16px">
+      <div style="padding:16px 18px">
+        <div class="attach-head" style="margin-bottom:6px">${icon('clipboard', 16)} 报工订单修复</div>
+        <p class="hint" style="margin-top:0">检查「报工日期早于自动订单日期」的历史明细，按报工日期重新挂单；只处理报工自动创建的订单，手工订单不受影响。</p>
+        <button class="btn btn-ghost" type="button" id="fixMergedBtn">${icon('search', 16)}检查并修复自动并入</button>
+        <div class="hint" id="fixMergedHint"></div>
+      </div>
+    </div>
     <p class="hint" id="dataHint">正在读取数据目录…</p>`;
 
   try {
@@ -380,6 +388,46 @@ async function viewDataStats() {
   } catch (err) {
     if (location.hash !== '#/data') return;
     $('#dataHint').textContent = '读取磁盘占用失败：' + (err.message || '请检查数据目录权限');
+  }
+
+  const fixBtn = $('#fixMergedBtn');
+  if (fixBtn) fixBtn.addEventListener('click', () => repairMergedReports(fixBtn));
+}
+
+/* 检查并修复历史「旧日期报工自动并入新日期订单」的数据 */
+async function repairMergedReports(btn) {
+  const hint = $('#fixMergedHint');
+  const origin = btn.innerHTML;
+  btn.disabled = true;
+  btn.textContent = '检查中…';
+  if (hint) hint.textContent = '';
+  try {
+    const dry = await api('POST', 'api.php?action=orders.repair_merged', { apply: false });
+    if (!dry.items) {
+      if (hint) hint.textContent = '检查完成：没有发现需要修复的自动并入报工。';
+      return;
+    }
+    const sample = (dry.samples || [])
+      .slice(0, 3)
+      .map((s) => `${s.reportNo}（${s.reportDate}）→ ${s.orderNo}（${s.orderDate}）`)
+      .join('；');
+    const ok = await confirmDialog({
+      title: '修复自动并入的报工？',
+      message: `发现 ${dry.items} 条明细、${dry.reports} 张报工单的日期早于所属自动订单。修复后会按报工日期重新挂单或新建订单，手工创建的订单不会被改动。${sample ? `示例：${sample}` : ''}`,
+      okText: '开始修复',
+    });
+    if (!ok) return;
+    if (hint) hint.textContent = '修复中…';
+    const res = await api('POST', 'api.php?action=orders.repair_merged', { apply: true });
+    toast(`已修复 ${fmtQty(res.items)} 条明细，新建订单 ${fmtQty(res.ordersCreated)} 张`, 'ok');
+    await refreshState();
+    viewDataStats();
+  } catch (err) {
+    if (err.status !== 401) toast(err.message, 'err');
+    if (hint) hint.textContent = '修复失败：' + (err.message || '请稍后重试');
+  } finally {
+    btn.disabled = false;
+    btn.innerHTML = origin;
   }
 }
 

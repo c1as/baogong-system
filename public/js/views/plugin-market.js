@@ -128,7 +128,7 @@ function bindMarketShell(view, data) {
 async function doMarketRefresh() {
   try {
     await api('GET', 'api.php?action=plugin.market.list&refresh=1');
-    refreshMarketBadge();
+    refreshMarketBadge(true);
     await viewMarket();
     toast('索引已刷新', 'ok');
   } catch (err) { toast(err.message, 'err'); }
@@ -150,7 +150,7 @@ async function doMarketAction(op, id, label) {
     const res = await api('POST', `api.php?action=plugin.market.${op}`, body);
     toast(`${label}成功${res.version ? ' · v' + esc(res.version) : ''}`, 'ok');
     await refreshPlugins();
-    refreshMarketBadge();
+    refreshMarketBadge(true);
     await viewMarket();
   } catch (err) {
     toast(`${label}失败：${err.message}`, 'err');

@@ -97,7 +97,7 @@ async function viewPartForm(id) {
           <input class="input" data-proc="name" data-i="${i}" value="${esc(x.name)}" placeholder="工序名称，如 铣加工">
           <input class="input" data-proc="desc" data-i="${i}" value="${esc(x.desc || '')}" placeholder="工序说明（选填）">
           <input class="input num" data-proc="price" data-i="${i}" type="number" min="0" step="0.01" inputmode="decimal" value="${x.price === '' ? '' : esc(x.price)}" placeholder="单价">
-          <button type="button" class="icon-btn danger" data-proc-del="${i}" title="删除">${icon('x', 16)}</button>
+          <button type="button" class="icon-btn danger" data-proc-del="${i}" title="删除" aria-label="删除这道工序">${icon('x', 16)}</button>
         </div>`
       )
       .join('');
@@ -200,13 +200,13 @@ async function viewPartForm(id) {
           ? '<span class="dthumb pdf">PDF</span>'
           : `<img class="dthumb" src="${esc(imgUrl(d.path))}" alt="">`;
       rows.push(`<div class="drawing-item">${thumb}<span class="dname">${esc(d.name)}</span>
-        <button type="button" class="icon-btn danger" data-draw-del="old" data-i="${i}" title="移除">${icon('x', 15)}</button></div>`);
+        <button type="button" class="icon-btn danger" data-draw-del="old" data-i="${i}" title="移除" aria-label="移除这张图纸">${icon('x', 15)}</button></div>`);
     });
     newDrawings.forEach((d, i) => {
       const thumb =
         d.type === 'pdf' ? '<span class="dthumb pdf">PDF</span>' : `<img class="dthumb" src="${esc(d.data)}" alt="">`;
       rows.push(`<div class="drawing-item">${thumb}<span class="dname">${esc(d.name)}</span><span class="hint">待上传</span>
-        <button type="button" class="icon-btn danger" data-draw-del="new" data-i="${i}" title="移除">${icon('x', 15)}</button></div>`);
+        <button type="button" class="icon-btn danger" data-draw-del="new" data-i="${i}" title="移除" aria-label="移除这张图纸">${icon('x', 15)}</button></div>`);
     });
     drawingList.innerHTML = rows.length ? rows.join('') : '<div class="hint" style="padding:4px 0">还没有图纸</div>';
     $$('[data-draw-del]', drawingList).forEach((btn) => {

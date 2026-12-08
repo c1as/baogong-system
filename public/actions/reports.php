@@ -153,7 +153,7 @@ function act_report_create()
         foreach ($report['items'] as $ii => $item) {
             if ($item['orderId'] === '') {
                 /* 同零件 + 同工序已有未报满的订单时直接并入，避免重复建单 */
-                $reuse = bg_order_find_reusable($pdo, $item['partId'], $item['process']);
+                $reuse = bg_order_find_reusable($pdo, $item['partId'], $item['process'], $report['date']);
                 if ($reuse) {
                     $report['items'][$ii]['orderId'] = $reuse['id'];
                     $report['items'][$ii]['orderNo'] = $reuse['no'];
@@ -259,7 +259,7 @@ function act_report_update()
         }
         foreach ($report['items'] as $ii => $item) {
             if ($item['orderId'] === '') {
-                $reuse = bg_order_find_reusable($pdo, $item['partId'], $item['process']);
+                $reuse = bg_order_find_reusable($pdo, $item['partId'], $item['process'], $report['date']);
                 if ($reuse) {
                     $report['items'][$ii]['orderId'] = $reuse['id'];
                     $report['items'][$ii]['orderNo'] = $reuse['no'];

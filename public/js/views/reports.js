@@ -35,7 +35,7 @@ function reportCard(r) {
     ? `<div class="report-imgs">${imgs
         .map(
           (f) =>
-            `<a href="${esc(imgUrl(f))}" target="_blank" rel="noopener"><img src="${esc(imgUrl(f))}" alt="报工附件" loading="lazy"></a>`
+            `<a href="${esc(imgUrl(f))}" data-zoom="报工附件" target="_blank" rel="noopener"><img src="${esc(thumbUrl(f))}" alt="报工附件" loading="lazy" decoding="async"></a>`
         )
         .join('')}${(r.images || []).length > 4 ? `<span class="more">+${(r.images || []).length - 4}</span>` : ''}</div>`
     : '';
@@ -51,8 +51,8 @@ function reportCard(r) {
       </div>
       <div class="rep-total"><small>¥</small>${total.toFixed(2)}</div>
       <div class="rep-actions">
-        <button class="icon-btn" data-act="rep-edit" data-id="${r.id}" title="编辑">${icon('edit', 17)}</button>
-        <button class="icon-btn danger" data-act="rep-del" data-id="${r.id}" title="删除">${icon('trash', 17)}</button>
+        <button class="icon-btn" data-act="rep-edit" data-id="${r.id}" title="编辑" aria-label="编辑报工单">${icon('edit', 17)}</button>
+        <button class="icon-btn danger" data-act="rep-del" data-id="${r.id}" title="删除" aria-label="删除报工单">${icon('trash', 17)}</button>
       </div>
     </div>
     <table class="mini-table">
@@ -82,7 +82,7 @@ function viewReports() {
   $('#view').innerHTML = `
     <div class="toolbar">
       ${rangeFilterHtml('repRange', reportRange)}
-      <div class="search">${icon('search', 16)}<input class="input" id="repSearch" placeholder="搜索单号 / 人员 / 订单 / 零件" value="${esc(reportQuery)}" autocomplete="off"></div>
+      <div class="search">${icon('search', 16)}<input class="input" id="repSearch" placeholder="搜索单号 / 人员 / 订单 / 零件" aria-label="搜索报工单" value="${esc(reportQuery)}" autocomplete="off"></div>
     </div>
     <div class="stats" id="stats"></div>
     <div class="report-list" id="reportList"></div>`;

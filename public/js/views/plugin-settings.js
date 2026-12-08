@@ -272,7 +272,7 @@ function viewSettings() {
         await api('POST', 'api.php?action=plugin.market.uninstall', { id, confirm: true });
         pluginOpenIds.delete(id);
         await refreshPlugins();
-        refreshMarketBadge();
+        refreshMarketBadge(true);
         viewSettings();
         toast('插件已卸载', 'ok');
       } catch (err) {

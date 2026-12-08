@@ -82,6 +82,8 @@ function renderShell() {
     sBtn.addEventListener('click', (e) => {
       e.stopPropagation();
       sMenu.hidden = !sMenu.hidden;
+      /* 角标在首次打开设置菜单时才加载，不占首屏请求 */
+      if (!sMenu.hidden) refreshMarketBadge();
     });
     sMenu.addEventListener('click', (e) => {
       if (e.target.closest('[data-action], a')) sMenu.hidden = true;

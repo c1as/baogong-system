@@ -3,7 +3,7 @@
 给 AI 会话的最小导航。完整拆分方案见 `docs/superpowers/specs/2026-11-24-模块拆分与索引-design.md`。
 
 ## 去哪找代码
-- 前端：`public/js/`（`views`=页面，`features`=能力，`core`=工具，`shell`=外壳与启动，`ui`=通用组件），由 `public/index.html` 按顺序加载
+- 前端：`public/js/`（`views`=页面，`features`=能力，`core`=工具，`shell`=外壳与启动，`ui`=通用组件）；首屏模块由 `public/index.html` 按顺序加载，其余页面模块在 `public/js/shell/router.js` 的 `ROUTE_SCRIPTS` 中登记后按需加载（发布时首屏合并为 `app.bundle.js`，页面模块仍单独保留）
 - 后端：`public/api.php` 仅启动 + 鉴权 + `$ACTIONS` 路由表；接口实现在 `public/actions/*.php`，通用函数在 `public/lib/*.php`
 - OCR 插件：内置 3 个在 `public/plugins/<id>/`（handwriting-lexicon、ocr-ensemble、ocr-log）；其余识别插件源码在仓库根 `plugins-src/<id>/`，以插件包形式发布，不进 web 包；插件协议勿改
 - 先读 `docs/模块索引.md` 再定位，避免整文件通读

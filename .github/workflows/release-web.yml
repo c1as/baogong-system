@@ -31,7 +31,10 @@ jobs:
       - name: 检出代码
         uses: actions/checkout@v4
 
-      - name: 打包 public/ 为热更新 zip
+      - name: 生成发布目录（前端模块合并为单文件）
+        run: node tools/build-bundle.mjs --out dist --tag "${GITHUB_REF_NAME}"
+
+      - name: 打包 dist/ 为热更新 zip
         run: |
           python3 - <<'PY'
           import os, zipfile
@@ -40,11 +43,11 @@ jobs:
           out = f"baogong-web-{tag}.zip"
           count = 0
           with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
-              for root, _, files in os.walk("public"):
+              for root, _, files in os.walk("dist"):
                   for name in sorted(files):
                       path = os.path.join(root, name)
-                      # 统一使用相对 public/ 的正斜杠路径，文件位于 zip 根层级
-                      z.write(path, os.path.relpath(path, "public").replace(os.sep, "/"))
+                      # 统一使用相对 dist/ 的正斜杠路径，文件位于 zip 根层级
+                      z.write(path, os.path.relpath(path, "dist").replace(os.sep, "/"))
                       count += 1
           print(f"打包完成：{out}，{count} 个文件，{os.path.getsize(out)} 字节")
           PY

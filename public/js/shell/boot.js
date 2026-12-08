@@ -31,11 +31,10 @@ function showFatal(err) {
 
 async function boot() {
   try {
-    await refreshState();
-    await refreshPlugins();
+    /* bootstrap 与插件列表互不依赖，并行请求，少等一个来回 */
+    await Promise.all([refreshState(), refreshPlugins()]);
     hideLogin();
     renderShell();
-    refreshMarketBadge();
     if (!location.hash) history.replaceState(null, '', '#/parts');
     route();
   } catch (err) {
